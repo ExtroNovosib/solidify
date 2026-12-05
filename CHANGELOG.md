@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.6.0
+
+- Allow ISP consumer analysis to use an independent package scope, including configuration and calibration support.
+- Require Go 1.26 and update golang.org/x/tools to v0.53.0.
+
 ## v0.5.0
 
 - Add experimental typed checks `SOLID-L/discarded-read`, `SOLID-L/noop-deadline`, `SOLID-I/constructor-role`, and `SOLID-S/transport-workflow`; stable remains seven checks, JSON v3 and fingerprint v4 remain unchanged.
