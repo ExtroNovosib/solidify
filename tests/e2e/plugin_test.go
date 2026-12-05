@@ -29,7 +29,7 @@ plugins:
     import: github.com/ExtroNovosib/solidify/plugin/solidlint
     path: %s
 `, binDir, root))
-	writeE2EFile(t, filepath.Join(consumer, "go.mod"), "module example.com/solidlint-e2e\n\ngo 1.25.0\n")
+	writeE2EFile(t, filepath.Join(consumer, "go.mod"), "module example.com/solidlint-e2e\n\ngo 1.26.0\n")
 	writeE2EFile(t, filepath.Join(consumer, "fat.go"), `package consumer
 
 type Wide interface {

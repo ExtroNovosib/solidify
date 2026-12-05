@@ -1,6 +1,6 @@
 # Contributing
 
-solidlint targets Go 1.25. Use `make check-fast` or the offline loop `go test -short ./...` while iterating, and run `make check` before submitting a rule change; `-short` skips E2E tests that need network access to build golangci-lint. Confirm the rule has all of the following:
+solidlint targets Go 1.26. Use `make check-fast` or the offline loop `go test -short ./...` while iterating, and run `make check` before submitting a rule change; `-short` skips E2E tests that need network access to build golangci-lint. Confirm the rule has all of the following:
 
 - a stable concrete ID, default severity, maturity, scope, syntax capability, and surfaces in the registry;
 - a check page describing intent, signals, thresholds, modes, surfaces, evidence, metrics, examples, limitations, configuration, suppression, baselines, and safe remediation;

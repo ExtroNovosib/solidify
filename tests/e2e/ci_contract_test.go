@@ -40,7 +40,7 @@ func TestCIWorkflowContract(t *testing.T) {
 	}
 
 	for _, required := range []string{
-		"on:\n  push:\n    branches: [main]\n  pull_request: {}",
+		"on:\n  push:\n    branches: [master]\n  pull_request: {}",
 		"  cancel-in-progress: true",
 		"golangci/golangci-lint-action@v8\n        with: {version: v2.12.2, install-only: true}",
 		"make check-fast GOLANGCI_LINT=golangci-lint",

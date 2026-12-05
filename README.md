@@ -3,7 +3,7 @@
 `solidlint` finds explainable SOLID design smells in Go code. It complements
 `golangci-lint`; it does not prove that a program is SOLID.
 
-solidlint requires Go 1.25. The default `stable` profile runs exactly seven
+solidlint requires Go 1.26. The default `stable` profile runs exactly seven
 corpus-backed checks: `SOLID-S/large-type`, `SOLID-S/data-clump`,
 `SOLID-O/type-dispatch`, the three stable `SOLID-I/*` checks, and
 `SOLID-D/concrete-dependency`. Use `-profile=all` for all 33 checks or
@@ -28,7 +28,7 @@ module-wide OCP correlation; all checks remain explicitly heuristic.
 
 ## Installation
 
-`solidlint` requires Go 1.25 when installed from source. Pin a release in local
+`solidlint` requires Go 1.26 when installed from source. Pin a release in local
 and CI automation so upgrades remain deliberate:
 
 ```sh
@@ -48,7 +48,7 @@ For GitHub Actions, keep installation and enforcement explicit:
 ```yaml
 - uses: actions/setup-go@v7
   with:
-    go-version: "1.25.x"
+    go-version: "1.26.x"
 - run: go install github.com/ExtroNovosib/solidify/cmd/solidlint@v0.5.0
 - run: solidlint ./...
 ```
@@ -492,7 +492,7 @@ The adapter is registered as `solidlint` from `plugin/solidlint`. Commit both
 configuration files, but normally ignore the generated `.bin` directory.
 
 The compatibility shared-object entry point is `cmd/solidlint-golangci`. Build
-it with exactly the same Go 1.25.x toolchain, CGO setting, and overlapping
+it with exactly the same Go 1.26.x toolchain, CGO setting, and overlapping
 dependency graph as the host. Releases never distribute host-specific `.so`
 files.
 

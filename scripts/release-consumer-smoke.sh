@@ -44,7 +44,7 @@ esac
 cat >"$work_dir/consumer/go.mod" <<'EOF'
 module consumer.example/solidlint-smoke
 
-go 1.25.0
+go 1.26.0
 EOF
 
 cat >"$work_dir/consumer/fat.go" <<'EOF'
