@@ -188,6 +188,44 @@ func tunnelFixtureIssues(issues []Issue, fixture string, check CheckID) []Issue 
 	return out
 }
 func TestTunnelCalibrationControls(t *testing.T) { TestTunnelCalibrationManifest(t) }
+
+func TestTunnelCalibrationIndependentISPScope(t *testing.T) {
+	packages, _, err := LoadWorkspace([]string{testdataDir(t, "tunnel_calibration/corpus")}, false, "types")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := tunnelAllConfig()
+	cfg.OCPLogicPackages = []string{"example.com/tunnelcalibration/positive/case059", "example.com/tunnelcalibration/positive/case060",
+		"example.com/tunnelcalibration/negative/case059", "example.com/tunnelcalibration/negative/case060"}
+	cfg.OCPImplementationPackages = []string{"example.com/tunnelcalibration/dep"}
+	cfg.ISPExecutionMethods = []string{"TryClaimRuleUse"}
+	cfg.CacheEnabled = true
+	cfg.CacheDir = t.TempDir()
+	inherited := Run(packages, cfg, allRulesEnabled())
+	cfg.ISPConsumerPackages = []string{"example.com/tunnelcalibration/*/case086", "example.com/tunnelcalibration/*/case087"}
+	combined := Run(packages, cfg, allRulesEnabled())
+	cfg.CacheEnabled = false
+	if uncached := Run(packages, cfg, allRulesEnabled()); !reflect.DeepEqual(combined, uncached) {
+		t.Fatal("changing ISP scope did not produce the same findings with and without the cache")
+	}
+	for _, site := range readTunnelManifest(t).Sites {
+		if site.Role != "primary" || (site.Family != "CP-11" && site.Family != "CP-16") {
+			continue
+		}
+		for _, check := range site.checks() {
+			before := tunnelFixtureIssues(inherited, site.Fixture.Positive, check)
+			after := tunnelFixtureIssues(combined, site.Fixture.Positive, check)
+			if len(after) == 0 || (site.Family == "CP-11" && !reflect.DeepEqual(before, after)) ||
+				(site.Family == "CP-16" && len(before) != 0) {
+				t.Errorf("%s unexpected %s findings: inherited=%v combined=%v", site.ID, check, before, after)
+			}
+			if corrected := tunnelFixtureIssues(combined, site.Fixture.Negative, check); len(corrected) != 0 {
+				t.Errorf("%s corrected fixture still reports %s: %v", site.ID, check, corrected)
+			}
+		}
+	}
+}
+
 func TestTunnelCalibrationCacheParity(t *testing.T) {
 	packages, _, err := LoadWorkspace([]string{testdataDir(t, "tunnel_calibration/corpus")}, false, "types")
 	if err != nil {

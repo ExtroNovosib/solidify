@@ -13,7 +13,8 @@ for incomplete packages in auto mode.
 
 Surfaces: standalone CLI and both GolangCI plugin modes.
 
-The check is limited to configured logic packages and skips composition roots
+The check uses `isp.consumer_packages` as its package filter. An omitted or
+empty list inherits `architecture.logic_packages`. It skips composition roots
 and wiring aggregates: exported types whose names end in `Bundle`, `Deps`,
 `Dependencies`, or `Stores`. `isp.wiring_aggregate_suffixes` replaces that
 suffix list when set. It

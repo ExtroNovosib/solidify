@@ -14,8 +14,10 @@ for incomplete packages in auto mode.
 
 Surfaces: standalone CLI and both GolangCI plugin modes.
 
-The check analyzes exported and unexported receiver types in configured logic
-packages. It emits one finding per consumer field, preserving the receiver,
+The check analyzes exported and unexported receiver types in packages matching
+`isp.consumer_packages`. An omitted or empty list inherits
+`architecture.logic_packages`. Composition roots are excluded. It emits one
+finding per consumer field, preserving the receiver,
 field, accepted interface identity, and sorted used method set in the stable
 identity. Registry-style interfaces are excluded because a lookup registry is
 normally a boundary object rather than a consumer-owned capability set.

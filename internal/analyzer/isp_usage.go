@@ -28,14 +28,11 @@ func shouldCheckISPUsageRatio(info *types.Info, cfg Config, pkg *packageFiles) b
 	if pkg != nil && pkg.pkgPath != "" && matchesAnyPackagePattern(pkg.pkgPath, cfg.OCPCompositionRoots) {
 		return false
 	}
-	// When architecture logic packages are configured, use them as an include
-	// filter. This keeps usage-ratio focused on business consumers while
-	// excluding adapter and persistence wiring without disabling the check.
-	if pkg != nil && pkg.pkgPath != "" && len(cfg.OCPLogicPackages) > 0 &&
-		!matchesAnyPackagePattern(pkg.pkgPath, cfg.OCPLogicPackages) {
-		return false
+	scope := cfg.ISPConsumerPackages
+	if len(scope) == 0 {
+		scope = cfg.OCPLogicPackages
 	}
-	return true
+	return pkg == nil || pkg.pkgPath == "" || len(scope) == 0 || matchesAnyPackagePattern(pkg.pkgPath, scope)
 }
 
 func checkISPParameterUsageRatio(

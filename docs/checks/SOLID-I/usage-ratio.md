@@ -27,7 +27,7 @@ func UseRepository(repository Repository) error { return repository.Get() }
 
 ## Evidence and configuration
 
-Evidence records the function or field, consumer name, used count, total count, and method set. `isp_min_methods` and `isp_usage_ratio_percent` set the size and ratio boundaries. Complete types are required. Dependency-owned interfaces, composition roots, and packages outside configured `architecture.logic_packages` are excluded.
+Evidence records the function or field, consumer name, used count, total count, and method set. `isp_min_methods` and `isp_usage_ratio_percent` set the size and ratio boundaries. Complete types are required. Use `isp.consumer_packages` to include specific import paths or patterns. An omitted or empty list inherits `architecture.logic_packages`. Dependency-owned interfaces and composition roots are excluded.
 
 ## Limitations and remediation
 

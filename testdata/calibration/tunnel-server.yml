@@ -1,5 +1,8 @@
 enabled_rules: [S, O, L, I, D]
 exclude: [vendor/**, generated/**]
+isp:
+  consumer_packages: [github.com/fortunnels/tunnel/internal/webhookmock/application/**]
+  execution_methods: [TryClaimRuleUse]
 architecture:
   logic_packages:
     - github.com/fortunnels/tunnel/internal/tunnel

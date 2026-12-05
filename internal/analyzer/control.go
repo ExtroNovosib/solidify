@@ -42,6 +42,7 @@ type FileConfig struct {
 	// Naming conventions; an empty list keeps the built-in default.
 	SRPOrchestratorSuffixes    []string
 	ISPWiringAggregateSuffixes []string
+	ISPConsumerPackages        []string
 	ISPExecutionMethods        []string
 	DIPDomainPackages          []string
 	DIPDataBagSuffixes         []string
@@ -202,6 +203,7 @@ func (c FileConfig) Apply(cfg *Config) {
 	cfg.DIPTransportTypes = append([]string(nil), c.DIPTransportTypes...)
 	applyNonEmpty(&cfg.SRPOrchestratorSuffixes, c.SRPOrchestratorSuffixes)
 	applyNonEmpty(&cfg.ISPWiringAggregateSuffixes, c.ISPWiringAggregateSuffixes)
+	cfg.ISPConsumerPackages = append([]string(nil), c.ISPConsumerPackages...)
 	cfg.ISPExecutionMethods = append([]string(nil), c.ISPExecutionMethods...)
 	applyNonEmpty(&cfg.DIPDomainPackages, c.DIPDomainPackages)
 	applyNonEmpty(&cfg.DIPDataBagSuffixes, c.DIPDataBagSuffixes)

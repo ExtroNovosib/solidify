@@ -31,7 +31,7 @@ func tunnelPackages(t *testing.T, sources map[string]string) []*packageFiles {
 
 func TestTunnelPolicyConfigAndCoverage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policy.yml")
-	if err := os.WriteFile(path, []byte("profile: all\nisp:\n  execution_methods: [TryClaimRuleUse]\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("profile: all\nisp:\n  execution_methods: [TryClaimRuleUse]\n  consumer_packages: [example.com/p/**]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	file, err := LoadFileConfig(path)
@@ -42,6 +42,9 @@ func TestTunnelPolicyConfigAndCoverage(t *testing.T) {
 	file.Apply(&cfg)
 	if !slices.Equal(cfg.ISPExecutionMethods, []string{"TryClaimRuleUse"}) {
 		t.Fatalf("capability policy: %+v", cfg)
+	}
+	if !slices.Equal(cfg.ISPConsumerPackages, []string{"example.com/p/**"}) {
+		t.Fatalf("consumer scope: %v", cfg.ISPConsumerPackages)
 	}
 	for _, typed := range []bool{false, true} {
 		plan, err := NewExecutionPlan(cfg, allRulesEnabled(), SurfaceCLI)

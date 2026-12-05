@@ -146,15 +146,13 @@ def main():
         before_all = scan(before, source, output, "before-all")
         stable = scan(current, source, output, "after-stable", profile="stable")
         after_all = scan(current, source, output, "after-all")
-        execution = output / "execution.yml"
-        execution.write_text("enabled_rules: [S, O, L, I, D]\nisp:\n  execution_methods: [TryClaimRuleUse]\n")
-        architecture = ROOT / "testdata/calibration/tunnel-server.yml"
+        combined = ROOT / "testdata/calibration/tunnel-server.yml"
         http = output / "http.yml"
         http.write_text("enabled_rules: [S, O, L, I, D]\narchitecture:\n  logic_packages:\n    - github.com/fortunnels/tunnel/internal/webhookgateway/application/command\n    - github.com/fortunnels/tunnel/internal/webhookgateway/application/transform\n    - github.com/fortunnels/tunnel/internal/webhooksecurity/application/query\n  implementation_packages: [github.com/fortunnels/tunnel/internal/webhookinbox/adapter/http]\n  composition_roots: [github.com/fortunnels/tunnel/internal/server]\n")
-        lanes = {"all": after_all, "execution": scan(current, source, output, "after-execution", execution), "architecture": scan(current, source, output, "after-architecture", architecture), "http": scan(current, source, output, "after-http", http)}
-        cold = scan(current, source, output, "after-cache-cold", execution, cached=True)
-        warm = scan(current, source, output, "after-cache-warm", execution, cached=True)
-        if cold != warm or cold != lanes["execution"]:
+        lanes = {"all": after_all, "combined": scan(current, source, output, "after-combined", combined), "http": scan(current, source, output, "after-http", http)}
+        cold = scan(current, source, output, "after-cache-cold", combined, cached=True)
+        warm = scan(current, source, output, "after-cache-warm", combined, cached=True)
+        if cold != warm or cold != lanes["combined"]:
             raise RuntimeError("cold/warm/disabled cache semantic findings differ")
         inventory = json.loads(command(["go", "run", str(ROOT / "scripts/tunnel-source-inventory.go"), str(source)], ROOT, output / "source-declarations.json"))
         results, errors = [], []
@@ -168,7 +166,7 @@ def main():
                 errors.append(site["id"] + ": source declaration missing/ambiguous")
                 continue
             live = {**site, **current_decls[0]}
-            lane = "execution" if site["family"] == "CP-16" else "architecture" if site["family"] in ("CP-11", "CN-08") else "http" if site["family"] == "CN-09" else "all"
+            lane = "combined" if site["family"] in ("CP-11", "CP-16", "CN-08") else "http" if site["family"] == "CN-09" else "all"
             found = [issue for issue in lanes[lane] if matching(issue, live, sites)]
             previous = [issue for issue in before_all if matching(issue, live, sites)]
             ordinary = [issue for issue in stable if matching(issue, live, sites)]
@@ -191,7 +189,7 @@ def main():
             errors.append("architecture coverage without policy is not configuration-unavailable")
         for check in ("SOLID-L/discarded-read","SOLID-L/noop-deadline","SOLID-I/constructor-role","SOLID-S/transport-workflow","SOLID-D/concrete-dependency"):
             if coverage[check]["status"]!="complete": errors.append(check+": typed coverage incomplete")
-        configured_statistics=json.loads(command([str(current),"stats","-analysis=types","-profile=all","-format=json","-cache=false","-quiet","-config="+str(architecture),str(source / "internal")],source,output / "after-architecture-stats.json"))
+        configured_statistics=json.loads(command([str(current),"stats","-analysis=types","-profile=all","-format=json","-cache=false","-quiet","-config="+str(combined),str(source / "internal")],source,output / "after-combined-stats.json"))
         configured_coverage={entry["check"]:entry for entry in configured_statistics["checkCoverage"]}
         if not all(pkg["typeComplete"] for pkg in configured_statistics["packages"]):errors.append("configured stats contain incomplete types")
         for check in ("SOLID-D/layer-import","SOLID-D/wiring-outside-root"):
@@ -209,7 +207,7 @@ def main():
         final = target_state(source)
         if state != final:
             errors.append("target source/config/baseline state changed")
-        summary = {"metadata": metadata, "source": str(source), "targetBefore": state, "targetAfter": final, "cacheParity": cold == warm == lanes["execution"], "positiveSites": sum(r["expect"] == "present" and r["role"] in ("primary", "cluster-member") for r in results), "negativeControls": sum(r["expect"] == "absent" and r["role"] == "primary" for r in results), "sourceEvidenceRows": sum(r["verdict"] == "SOURCE_EVIDENCE" for r in results), "errors": errors, "results": results}
+        summary = {"metadata": metadata, "source": str(source), "targetBefore": state, "targetAfter": final, "cacheParity": cold == warm == lanes["combined"], "positiveSites": sum(r["expect"] == "present" and r["role"] in ("primary", "cluster-member") for r in results), "negativeControls": sum(r["expect"] == "absent" and r["role"] == "primary" for r in results), "sourceEvidenceRows": sum(r["verdict"] == "SOURCE_EVIDENCE" for r in results), "errors": errors, "results": results}
         (output / "comparison.json").write_text(json.dumps(summary, indent=2) + "\n")
         if errors:
             raise RuntimeError("\n".join(errors))

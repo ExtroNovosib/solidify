@@ -342,7 +342,9 @@ type Config struct {
 	// ISPWiringAggregateSuffixes lists type-name suffixes (for example Deps)
 	// of dependency bundles exempt from unused-dependency findings.
 	ISPWiringAggregateSuffixes []string
-	ISPExecutionMethods        []string
+	// ISPConsumerPackages overrides OCPLogicPackages for ISP consumer checks when non-empty.
+	ISPConsumerPackages []string
+	ISPExecutionMethods []string
 
 	// DIPAllowDependencies lists concrete type names intentionally permitted
 	// at composition boundaries (for example a database driver).

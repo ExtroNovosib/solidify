@@ -20,17 +20,16 @@ GOCACHE="$PWD/.cache/go-build" python3 scripts/verify-tunnel-calibration.py \
 
 The script builds current Solidify and the unchanged tracked HEAD in temporary storage, analyzes `apps/server/internal` with strict types, resolves current declarations by package/symbol/owner, and matches each reviewed check, field/parameter identity, contract evidence, and cluster membership. It writes complete reports and `comparison.json`, including normal stable coverage, raw all-profile coverage, policy-lane coverage, exact commands/configurations, binary metadata, actual per-package type completeness and check coverage from `stats`, cache parity, baseline filtering, source suppressions and before/after source/config/baseline hashes. An optional `--before-binary` can reuse a previously built unchanged binary. A different Tunnel HEAD fails rather than silently accepting a stale review.
 
-Coverage requires separate lanes:
+The verifier checks four configurations.
 
 | Lane | Scope and purpose |
 | --- | --- |
 | Existing config + stable | Normal default behavior; seven stable checks. Experimental omissions remain explicit. |
 | Existing config + all | Typed contract checks, ordinary consumer/dependency findings, receiver smells and enum clusters. |
-| Execution policy | Adds `isp.execution_methods: [TryClaimRuleUse]` without restricting application consumer packages; proves CP-16 and its `Evaluate` control. |
-| [Wiring policy](../../testdata/calibration/tunnel-server.yml) | Configures the mixed root Tunnel package as logic for CP-11 adapter import/wiring, with explicit real composition roots. The policy omits the builtin `net/http` import detail to respect runtime-owned transport signatures. It is solely a wiring lane. |
+| [Combined ISP and wiring policy](../../testdata/calibration/tunnel-server.yml) | Uses `isp.consumer_packages` and `isp.execution_methods: [TryClaimRuleUse]` for CP-16 while keeping `architecture.logic_packages` focused on the mixed root Tunnel package for CP-11. Explicit composition roots and the configured detail imports account for runtime-owned transport signatures. |
 | Application HTTP policy | Configures the four reviewed application imports under real application logic; proves both layer-import and transport-leak absence for status/Header-only uses. |
 
-The wiring policy alone does not produce complete coverage. Architecture `logic_packages` also restricts ISP consumers; combining a root-only wiring policy with execution capabilities would hide application checks. The verifier therefore generates distinct local policies, never installs them in Tunnel, and evaluates each record in its applicable lane.
+The portable regression runs the combined policy against both reviewed ISP consumers and both wiring findings. It checks their corrected fixtures and verifies that changing the ISP scope refreshes the cached results. The live comparison checks CP-11 and CP-16 together with the same configuration.
 
 Findings remain heuristics. The comparison accepts only the adjudicated check at its semantic site. Unrelated metrics, flags, candidate findings elsewhere, and total diagnostic counts do not establish coverage. CN-10 sealed StepConfig codecs are checked specifically for the StepType identity; unrelated FailurePolicyKind clusters are outside that reviewed control. CN-03's facade method context does not assert that every substantive storage method is clean.
 

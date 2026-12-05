@@ -263,6 +263,7 @@ ocp:
   allow_packages: [github.com/ExtroNovosib/solidify/internal/parser/**]
 isp:
   wiring_aggregate_suffixes: [Bundle, Deps, Dependencies, Stores]
+  consumer_packages: [github.com/ExtroNovosib/solidify/internal/usecase/**]
 architecture:
   logic_packages: [github.com/ExtroNovosib/solidify/internal/service/**, github.com/ExtroNovosib/solidify/internal/usecase/**]
   implementation_packages: [github.com/ExtroNovosib/solidify/internal/providers/**, github.com/ExtroNovosib/solidify/internal/adapters/**]
@@ -435,9 +436,13 @@ interface-typed fields on exported consumers, aggregating field use across
 receiver methods. Unexported helpers' parameter types are implementation
 details. It analyzes module-owned interfaces, not interfaces from dependencies
 such as database drivers; introduce a local port when that dependency needs ISP
-review. Packages matching `architecture.composition_roots` are skipped. When
-`architecture.logic_packages` is configured, it acts as an include filter so
-business consumers remain covered without adapter noise. A concrete field
+review. Set `isp.consumer_packages` to scope `usage-ratio`, `consumer-role`, and
+`unused-dependency` independently of architecture checks. It accepts the same
+Go import-path patterns as `architecture.logic_packages`, including recursive
+`/**` suffixes. When the ISP list is omitted or empty, these checks inherit
+`architecture.logic_packages`. If both lists are empty, there is no package
+include filter. Packages matching `architecture.composition_roots` are always
+skipped by these three checks. A concrete field
 deliberately returned through its owning type's API is also treated as an
 explicit concrete contract rather than a field-level DIP violation.
 

@@ -230,6 +230,19 @@ func SaveOnly(store Store) error {
 	if issues := CheckISPWithTypes(fset, files, info, cfg, application); !hasCheck(issues, CheckISPUsageRatio) {
 		t.Fatalf("application package should retain usage-ratio analysis: %v", issues)
 	}
+
+	cfg.OCPLogicPackages = []string{adapter.pkgPath}
+	cfg.ISPConsumerPackages = []string{"example.com/app/internal/*/application/**"}
+	if issues := CheckISPWithTypes(fset, files, info, cfg, application); !hasCheck(issues, CheckISPUsageRatio) {
+		t.Fatalf("ISP scope should include the application package: %v", issues)
+	}
+	if issues := CheckISPWithTypes(fset, files, info, cfg, adapter); hasCheck(issues, CheckISPUsageRatio) {
+		t.Fatalf("ISP scope should exclude the adapter package: %v", issues)
+	}
+	cfg.OCPCompositionRoots = []string{application.pkgPath}
+	if issues := CheckISPWithTypes(fset, files, info, cfg, application); hasCheck(issues, CheckISPUsageRatio) {
+		t.Fatalf("composition root should be excluded even when it matches the ISP scope: %v", issues)
+	}
 }
 
 func TestCheckISP_UsageRatio_UnexportedFunctionsAndMethodsIgnored(t *testing.T) {
