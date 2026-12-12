@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 )
 
 // GroupExecutionStats describes actual work performed for one runner group.
@@ -21,6 +22,7 @@ type GroupExecutionStats struct {
 type PackageAnalysisStats struct {
 	Package      string `json:"package"`
 	TypeComplete bool   `json:"typeComplete"`
+	SkippedLocal bool   `json:"skippedLocal,omitempty"`
 }
 
 // CheckCoverageStats explains the analysis coverage for every registered
@@ -46,11 +48,32 @@ type ExecutionStats struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
+type RunOptions struct {
+	// ChangedFiles contains absolute paths. Nil requests full package checks.
+	ChangedFiles []string
+	Timings      *Timings
+	OnSuppressed func(Issue, string)
+}
+
+// Timings are optional diagnostic durations. Concurrent and nested work is
+// cumulative, so these numbers must not be summed to infer wall time.
+type Timings struct {
+	LoadAndTypes time.Duration
+	FilePolicy   time.Duration
+	SourceHash   time.Duration
+	CacheHash    time.Duration
+	CacheLookup  time.Duration
+	Checks       map[string]time.Duration
+	Suppressions time.Duration
+	Render       time.Duration
+}
+
 type runStats struct {
-	mu     sync.Mutex
-	plan   ExecutionPlan
-	config Config
-	groups map[string]*GroupExecutionStats
+	timings *Timings
+	mu      sync.Mutex
+	plan    ExecutionPlan
+	config  Config
+	groups  map[string]*GroupExecutionStats
 }
 
 func newRunStats(plan ExecutionPlan, cfg Config) *runStats {
@@ -66,6 +89,16 @@ func scopeName(scope Scope) string {
 		return "program"
 	}
 	return "package"
+}
+
+func (s *runStats) measured(name string, started time.Time) {
+	if s.timings == nil {
+		return
+	}
+	elapsed := time.Since(started)
+	s.mu.Lock()
+	s.timings.Checks[name] += elapsed
+	s.mu.Unlock()
 }
 
 func (s *runStats) execution(group string, cacheHit bool, cacheUsed bool) {

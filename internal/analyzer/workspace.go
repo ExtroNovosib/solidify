@@ -1,9 +1,11 @@
 package analyzer
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"go/ast"
 	"go/build"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
@@ -11,6 +13,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"golang.org/x/tools/go/packages"
 )
@@ -35,10 +40,30 @@ func LoadWorkspace(paths []string, includeTests bool, mode string) ([]*packageFi
 // callers that do not have a plan, while the CLI avoids type work when every
 // selected check is syntax-equivalent.
 func LoadWorkspaceForPlan(paths []string, includeTests bool, mode string, plan ExecutionPlan) ([]*packageFiles, []string, error) {
-	return loadWorkspace(paths, includeTests, workspaceLoadRequirements(mode, plan))
+	return LoadWorkspaceForRun(paths, includeTests, mode, plan, false, nil)
+}
+
+// LoadWorkspaceForRun can reuse the exact bytes parsed by go/packages for
+// cache keys. Uncached analyses need neither hashing nor a second read.
+func LoadWorkspaceForRun(paths []string, includeTests bool, mode string, plan ExecutionPlan, cache bool, timings *Timings) ([]*packageFiles, []string, error) {
+	req := workspaceLoadRequirements(mode, plan)
+	if timings != nil {
+		req.hashNanos = new(atomic.Int64)
+		started := time.Now()
+		defer func() {
+			timings.LoadAndTypes = time.Since(started)
+			timings.SourceHash = time.Duration(req.hashNanos.Load())
+		}()
+	}
+	if cache {
+		req.digests = &sync.Map{}
+	}
+	return loadWorkspace(paths, includeTests, req)
 }
 
 type workspaceRequirements struct {
+	digests        *sync.Map
+	hashNanos      *atomic.Int64
 	mode           string
 	needsTypeInfo  bool
 	strictTypeInfo bool
@@ -97,6 +122,16 @@ func loadWorkspace(paths []string, includeTests bool, requirements workspaceRequ
 	selected := selectLoadedPackages(loaded, includeTests)
 	root := canonicalWorkspaceRoot(loaded, workspaceDir(paths))
 	pkgs := packageFilesFromLoaded(selected, root, requirements.needsTypeInfo)
+	if requirements.digests != nil {
+		for _, pkg := range pkgs {
+			pkg.sourceDigests = make(map[*ast.File]string, len(pkg.files))
+			for _, file := range pkg.files {
+				if sum, ok := requirements.digests.Load(file); ok {
+					pkg.sourceDigests[file] = sum.(string)
+				}
+			}
+		}
+	}
 	if requirements.mode == analysisModeAuto {
 		sort.Strings(typeFailures)
 		typeFailures = uniqueStrings(typeFailures)
@@ -110,6 +145,19 @@ func loadWorkspacePackages(paths []string, includeTests bool, requirements works
 		Tests:      includeTests,
 		Dir:        workspaceDir(paths),
 		BuildFlags: []string{"-e"},
+	}
+	if requirements.digests != nil {
+		cfg.ParseFile = func(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
+			file, err := parser.ParseFile(fset, filename, src, parser.AllErrors|parser.ParseComments)
+			if file != nil && src != nil {
+				start := time.Now()
+				requirements.digests.Store(file, fmt.Sprintf("%x", sha256.Sum256(src)))
+				if requirements.hashNanos != nil {
+					requirements.hashNanos.Add(time.Since(start).Nanoseconds())
+				}
+			}
+			return file, err
+		}
 	}
 	return packages.Load(cfg, patterns...)
 }

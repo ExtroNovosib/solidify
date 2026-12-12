@@ -16,13 +16,17 @@ import (
 )
 
 func runCheckCommand(args []string, build BuildInfo) int {
-	options, err := parseCheckOptions(args)
+	options, err := commandOptions("check", args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
+	return checkOnce(options, build)
+}
+
+func checkOnce(options checkOptions, build BuildInfo) int {
 	if options.showVersion {
 		_, _ = fmt.Fprintln(os.Stdout, build.Version)
 		return 0
@@ -31,6 +35,9 @@ func runCheckCommand(args []string, build BuildInfo) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "solidlint:", err)
 		return 2
+	}
+	if pathErr := checkReportPaths(policy); pathErr != nil {
+		return configUsageError(pathErr.Error())
 	}
 	if options.printConfig {
 		if renderErr := renderEffectiveConfig(policy); renderErr != nil && !isBrokenPipe(renderErr) {
@@ -50,7 +57,10 @@ func runCheckCommand(args []string, build BuildInfo) int {
 	if code := applyLegacyBaselineOptions(policy, &result); code >= 0 {
 		return code
 	}
-	if err := renderIssues(result.issues, options.format, policy.config.Profile, build); err != nil && !isBrokenPipe(err) {
+	if err := restrictNewFindings(policy, &result); err != nil {
+		return configUsageError(err.Error())
+	}
+	if err := reportCheck(policy, result, build); err != nil && !isBrokenPipe(err) {
 		fmt.Fprintln(os.Stderr, "solidlint:", err)
 		return 2
 	}
@@ -82,6 +92,9 @@ func applyLegacyBaselineOptions(policy checkPolicy, result *analysisResult) int 
 		return 2
 	}
 	accepted := baselineResult.Accepted
+	for _, entry := range baselineResult.Expired {
+		result.expired = append(result.expired, entry.Fingerprint)
+	}
 	if len(baselineResult.Expired) > 0 {
 		fmt.Fprintf(os.Stderr, "solidlint: baseline contains %d expired entry(s); expired entries no longer suppress findings\n", len(baselineResult.Expired))
 		if options.baselineExpired == "error" {
@@ -101,7 +114,7 @@ func applyLegacyBaselineOptions(policy checkPolicy, result *analysisResult) int 
 }
 
 func runStatsCommand(args []string, build BuildInfo) int {
-	options, err := parseCheckOptions(args)
+	options, err := commandOptions("stats", args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -122,7 +135,10 @@ func runStatsCommand(args []string, build BuildInfo) int {
 		fmt.Fprintln(os.Stderr, "solidlint:", err)
 		return 2
 	}
-	if err := renderStats(result.stats, options.format); err != nil && !isBrokenPipe(err) {
+	started := time.Now()
+	err = renderStats(result.stats, options.format)
+	showTimings(result.timings, started)
+	if err != nil && !isBrokenPipe(err) {
 		fmt.Fprintln(os.Stderr, "solidlint:", err)
 		return 2
 	}
@@ -358,9 +374,9 @@ func runBaselineCommand(args []string, build BuildInfo) int {
 		fmt.Fprintf(os.Stderr, "solidlint: unknown baseline command %q\n", operation)
 		return 2
 	}
-	options, err := parseCheckOptions(args[1:])
+	options, err := commandOptions("baseline "+operation, args[1:])
 	if err != nil {
-		return 2
+		return optionExit(err)
 	}
 	if options.baselinePath == "" {
 		fmt.Fprintln(os.Stderr, "solidlint: baseline command requires -baseline <file>")
@@ -393,6 +409,9 @@ func runBaselineCommand(args []string, build BuildInfo) int {
 	}
 	diff := baselinepkg.Diff(document, result.issues)
 	if operation == "diff" {
+		if options.details {
+			return detailedDiff(diff, options.format)
+		}
 		return renderBaselineDiff(diff, options.format, len(diff.Added) > 0 || len(diff.Stale) > 0)
 	}
 	var updated baselinepkg.Document

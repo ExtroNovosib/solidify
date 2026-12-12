@@ -1,0 +1,7 @@
+version: v2.12.2
+name: golangci-lint-solidlint
+destination: ./.bin
+plugins:
+  - module: github.com/ExtroNovosib/solidify
+    import: github.com/ExtroNovosib/solidify/plugin/solidlint
+    version: v0.6.0

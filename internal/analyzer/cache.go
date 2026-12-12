@@ -207,9 +207,20 @@ func (c *packageCache) programHash(pkgs []*packageFiles) string {
 }
 
 func (c *packageCache) packageHash(pkg *packageFiles) string {
-	if cached, ok := c.hashes.Load(pkg); ok {
-		return cached.(string)
+	return sharedDigest(&c.hashes, pkg, func() string { return c.computePackageHash(pkg) })
+}
+
+// Publish the computation before doing any work. Independent keys still run
+// concurrently, even when several runner groups request one package.
+func sharedDigest(memo *sync.Map, key any, compute func() string) string {
+	if ready, ok := memo.Load(key); ok {
+		return ready.(func() string)()
 	}
+	ready, _ := memo.LoadOrStore(key, sync.OnceValue(compute))
+	return ready.(func() string)()
+}
+
+func (c *packageCache) computePackageHash(pkg *packageFiles) string {
 	hashStart := time.Now()
 	defer func() {
 		c.hashNanos.Add(time.Since(hashStart).Nanoseconds())
@@ -226,9 +237,7 @@ func (c *packageCache) packageHash(pkg *packageFiles) string {
 	// can still shape the package's type information.
 	h.Write([]byte("removed\x00"))
 	c.writeSourceDigests(h, pkg, pkg.removedFiles)
-	result := fmt.Sprintf("%x", h.Sum(nil))
-	actual, _ := c.hashes.LoadOrStore(pkg, result)
-	return actual.(string)
+	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 func (c *packageCache) writeSourceDigests(h hash.Hash, pkg *packageFiles, files []*ast.File) {
@@ -244,7 +253,9 @@ func (c *packageCache) writeSourceDigests(h hash.Hash, pkg *packageFiles, files 
 			h.Write([]byte("generated"))
 		}
 		h.Write([]byte{0})
-		if digest, err := c.sourceDigest(name); err == nil {
+		if digest, found := pkg.sourceDigests[file]; found {
+			h.Write([]byte(digest))
+		} else if digest, err := c.sourceDigest(name); err == nil {
 			h.Write([]byte(digest))
 		} else {
 			// Keep the fallback deterministic for virtual or deleted files. A
@@ -302,9 +313,10 @@ func (c *packageCache) dependencyAPIDigest(pkg *packageFiles) string {
 // importedAPIDigest summarizes an imported package's exported API once per
 // run; many analyzed packages share the same imports.
 func (c *packageCache) importedAPIDigest(imported *types.Package) string {
-	if cached, ok := c.apiDigests.Load(imported); ok {
-		return cached.(string)
-	}
+	return sharedDigest(&c.apiDigests, imported, func() string { return c.computeAPIDigest(imported) })
+}
+
+func (c *packageCache) computeAPIDigest(imported *types.Package) string {
 	c.apiCount.Add(1)
 	h := sha256.New()
 	names := append([]string(nil), imported.Scope().Names()...)
@@ -319,9 +331,7 @@ func (c *packageCache) importedAPIDigest(imported *types.Package) string {
 		}
 		h.Write([]byte{0})
 	}
-	digest := fmt.Sprintf("%x", h.Sum(nil))
-	actual, _ := c.apiDigests.LoadOrStore(imported, digest)
-	return actual.(string)
+	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
 // writeNamedTypeMethodSets includes both method sets because ObjectString for a

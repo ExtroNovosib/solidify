@@ -117,25 +117,53 @@ func applyCheckOverrides(cfg *analyzer.Config, options *checkOptions, fileConfig
 }
 
 type analysisResult struct {
-	issues   []analyzer.Issue
-	stats    analyzer.ExecutionStats
-	warnings []string
+	issues     []analyzer.Issue
+	stats      analyzer.ExecutionStats
+	warnings   []string
+	timings    *analyzer.Timings
+	suppressed []suppressedFinding
+	expired    []string
+	candidates map[string][]analyzer.SymbolGroup
 }
 
 func executeAnalysis(policy checkPolicy) (analysisResult, error) {
-	packages, warnings, err := analyzer.LoadWorkspaceForPlan(policy.options.paths, policy.options.includeTests, policy.options.analysis, policy.plan)
+	opts := policy.options
+	var result analysisResult
+	if opts.timings {
+		result.timings = &analyzer.Timings{}
+	}
+	packages, warnings, err := analyzer.LoadWorkspaceForRun(opts.paths, opts.includeTests, opts.analysis, policy.plan, policy.config.CacheEnabled, result.timings)
 	if err != nil {
 		return analysisResult{}, err
 	}
 	if err := analyzer.ValidateSuppressions(packages); err != nil {
 		return analysisResult{}, err
 	}
-	issues, stats := analyzer.RunPlan(packages, policy.config, policy.plan)
+	run := analyzer.RunOptions{Timings: result.timings}
+	if opts.changedFrom != "" {
+		files, why := changedSources(opts)
+		if why != "" {
+			warnings = append(warnings, "changed-from: "+why+", scanning all packages")
+		} else {
+			run.ChangedFiles = files
+		}
+	}
+	if opts.evaluate {
+		run.OnSuppressed = func(issue analyzer.Issue, reason string) {
+			result.suppressed = append(result.suppressed, suppressedFinding{issue.ID(), reason})
+		}
+	}
+	issues, stats := analyzer.RunWithOptions(packages, policy.config, policy.plan, run)
 	if err := analyzer.FinalizeIssues(issues, "workspace"); err != nil {
 		return analysisResult{}, fmt.Errorf("internal analysis error: %w", err)
 	}
 	analyzer.ApplySeverity(issues, policy.fileConfig.Severities)
 	issues = filterIssues(issues, policy.fileConfig.Excludes)
 	warnings = append(warnings, stats.Warnings...)
-	return analysisResult{issues: issues, stats: stats, warnings: warnings}, nil
+	result.issues, result.stats, result.warnings = issues, stats, warnings
+	result.stats.Warnings = warnings
+	if opts.details {
+		result.candidates = analyzer.ExtractionCandidates(packages, policy.config, issues)
+	}
+	return result, nil
 }

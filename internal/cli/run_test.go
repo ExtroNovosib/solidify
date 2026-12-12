@@ -33,11 +33,11 @@ func isolateCache(t *testing.T, args []string) []string {
 	insertAt := 0
 	if len(args) > 0 {
 		switch args[0] {
-		case "check", "stats":
+		case "check", "stats", "watch", "doctor", "evaluate":
 			insertAt = 1
-		case "baseline":
+		case "baseline", "explain":
 			insertAt = min(2, len(args))
-		case "checks", "config", "help", "-h", "--help", "-help":
+		case "init", "checks", "config", "help", "-h", "--help", "-help":
 			return args
 		}
 	}

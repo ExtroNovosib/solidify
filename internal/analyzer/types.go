@@ -136,11 +136,15 @@ type Issue struct {
 	SuggestedFixes []SuggestedFix
 
 	analysisRoot string
+	packagePath  string
 }
 
 func checkEnabled(cfg Config, id CheckID) bool {
 	return cfg.selectedChecks == nil || cfg.selectedChecks[id]
 }
+
+// PackagePath returns the import path of the primary source owner when known.
+func (i Issue) PackagePath() string { return i.packagePath }
 
 // AnalysisRoot returns the canonical analysis root used for portable paths.
 func (i Issue) AnalysisRoot() string {

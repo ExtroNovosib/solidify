@@ -1,10 +1,12 @@
 package analyzer
 
 import (
+	"go/types"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -469,5 +471,48 @@ func TestExecutableDigestMemoReusesMatchingStat(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "run-cache", "exe-digest.json")); err != nil {
 		t.Fatalf("executable digest memo was not written: %v", err)
+	}
+}
+
+func TestConcurrentCacheDigests(t *testing.T) {
+	paths := []string{testdataDir(t, "violations")}
+	var reference string
+	for _, reuse := range []bool{false, true} {
+		pkgs, _, err := LoadWorkspaceForRun(paths, false, "types", ExecutionPlan{}, reuse, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := pkgs[0]
+		dep := types.NewPackage("example.org/dep", "dep")
+		cache := &packageCache{}
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 24 {
+			wg.Go(func() {
+				<-start
+				_ = cache.packageHash(pkg)
+				_ = cache.importedAPIDigest(dep)
+			})
+		}
+		close(start)
+		wg.Wait()
+		want := len(pkg.files)
+		if reuse {
+			want = 0
+		}
+		if reads := cache.sourceReads.Load(); reads != int64(want) {
+			t.Fatalf("reads=%d want %d", reads, want)
+		}
+		apiCount := cache.apiCount.Load()
+		var entries int64
+		cache.apiDigests.Range(func(_, _ any) bool { entries++; return true })
+		if apiCount != entries {
+			t.Fatalf("API computations=%d for %d entries", apiCount, entries)
+		}
+		got := cache.packageHash(pkg)
+		if reuse && got != reference {
+			t.Fatal("parsed source digests changed the cache key")
+		}
+		reference = got
 	}
 }

@@ -128,9 +128,34 @@ analyzes the complete `internal/cli` package. Directory targets retain their
 recursive behavior, and relative patterns such as `./...` resolve from the
 current directory, as they do for `go list`.
 
+### Project setup and review
+
+The [workflow guide](docs/workflows.md) covers the current checkout's
+integration templates, [reusable GitHub Action](action.yml), Git comparisons,
+watch mode, fingerprint explanations, and evaluation reports.
+
+```sh
+./solidlint init -target=github
+./solidlint doctor ./...
+./solidlint check ./... -json-out reports/findings.json -sarif-out reports/findings.sarif -stats-out reports/stats.json
+./solidlint check -changed-from=HEAD ./...
+./solidlint check -new-from=origin/main ./...
+./solidlint watch -interval=2s ./...
+./solidlint evaluate -compare-threshold=max_interface_methods=10 ./...
+```
+
+`-changed-from` selects package checks for changed sources and their importers.
+Program checks retain the full workspace. `-new-from` compares fingerprints
+against a separate scan of the named revision. Use one Git mode at a time.
+`init` protects existing files and also supports `gitlab`, `pre-commit`, `make`
+and `golangci` targets.
+
 ## Output
 
-`-format=text`, `-format=json`, and `-format=sarif` are supported. A finding
+Choose `-format=text`, `json`, `sarif`, `github` or `markdown`. Use
+`-group-by=package` with text or Markdown and `-details` for expanded text.
+`solidlint explain <fingerprint>` shows the evidence for one finding. You
+can write JSON, SARIF and stats files from the same scan. A finding
 causes exit status 1 by default; pass `-fail=false` for report-only jobs.
 `-fail-level=note|warning|error` selects the minimum severity that fails
 (the default is `warning`). Pass `-tests` to include `_test.go` files, and use
@@ -359,7 +384,10 @@ importing module's `go.mod` and `go.sum` for other modules. When `go.mod`
 replaces a module with a local directory, a `go.work` file governs the load, or
 the module vendors its dependencies, those imports fall back to the exported-API
 digest because their source can change without a version change.
-`-cache-debug` reports how many API digests a run computed as `api_digests`.
+`-cache-debug` reports API digest computations as `api_digests` and extra
+source reads by the cache as `source_reads`. Workers share package and API
+digests. Cached CLI scans reuse digests of the source bytes parsed by the
+loader. `-timings` prints stage durations to stderr without changing JSON.
 Syntax analysis does not request type, dependency, or export-file metadata.
 For typed analysis, only packages that lose excluded files, plus their
 importers, are re-type-checked; every other package reuses the loader snapshot
@@ -522,8 +550,9 @@ linters:
           profile: stable
 ```
 
-The plugins expose exactly the nine SRP checks, `SOLID-L/non-exact-eof`, all
-five ISP checks, and `SOLID-D/concrete-dependency`. Every OCP check,
+Run `solidlint doctor -profile=all` to inspect plugin coverage from the
+current registry. Six of seven stable checks run in the plugins.
+`SOLID-O/type-dispatch` requires the standalone CLI. Every OCP check,
 `SOLID-L/nil-embedded-interface`, and the other five DIP checks remain CLI-only
 program correlations. Plugins do not load baselines or CLI architecture
 configuration, and they always use the default naming conventions

@@ -31,6 +31,16 @@ func Run(args []string, build BuildInfo) int {
 	switch args[0] {
 	case "check":
 		return runCheckCommand(args[1:], build)
+	case "init":
+		return runInit(args[1:])
+	case "doctor":
+		return runDoctor(args[1:], build)
+	case "watch":
+		return runWatch(args[1:], build)
+	case "evaluate":
+		return runEvaluate(args[1:], build)
+	case "explain":
+		return runExplain(args[1:], build)
 	case "checks":
 		return runChecksCommand(args[1:])
 	case "config":
@@ -50,6 +60,11 @@ func runTopLevelHelp() int {
 	_, _ = fmt.Fprintln(os.Stderr, "       solidlint <command> [arguments]")
 	_, _ = fmt.Fprintln(os.Stderr, "\nCommands:")
 	_, _ = fmt.Fprintln(os.Stderr, "  check      analyze one or more packages; this is also the default command")
+	_, _ = fmt.Fprintln(os.Stderr, "  init       generate configuration or CI templates")
+	_, _ = fmt.Fprintln(os.Stderr, "  doctor     diagnose Go, configuration, types and plugin coverage")
+	_, _ = fmt.Fprintln(os.Stderr, "  watch      rerun checks after changes to Go sources or policy")
+	_, _ = fmt.Fprintln(os.Stderr, "  evaluate   review coverage, suppressions, debt and threshold sensitivity")
+	_, _ = fmt.Fprintln(os.Stderr, "  explain    explain a finding by its fingerprint")
 	_, _ = fmt.Fprintln(os.Stderr, "  checks     list checks or explain one check")
 	_, _ = fmt.Fprintln(os.Stderr, "  config     initialize, validate, or print the configuration schema")
 	_, _ = fmt.Fprintln(os.Stderr, "  baseline   initialize, update, diff, or prune accepted findings")

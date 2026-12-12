@@ -12,8 +12,13 @@ import (
 	"github.com/ExtroNovosib/solidify/internal/report"
 )
 
-func renderIssues(issues []analyzer.Issue, format string, profile analyzer.Profile, build BuildInfo) error {
-	switch format {
+func renderIssues(result analysisResult, options checkOptions, profile analyzer.Profile, build BuildInfo) error {
+	issues := result.issues
+	switch options.format {
+	case "github":
+		return githubAnnotations(os.Stdout, issues)
+	case "markdown":
+		return markdownReport(os.Stdout, issues, options.groupBy != "")
 	case "json":
 		data, err := report.EncodeJSON(issues)
 		if err != nil {
@@ -25,13 +30,21 @@ func renderIssues(issues []analyzer.Issue, format string, profile analyzer.Profi
 		return report.EncodeSARIF(os.Stdout, issues, report.SARIFMetadata{ToolName: "solidlint", ToolVersion: build.Version})
 	default:
 		cwd, _ := os.Getwd()
+		last := ""
 		for _, issue := range issues {
+			if name := issuePackage(issue); options.groupBy != "" && name != last {
+				fmt.Printf("\n%s\n", name)
+				last = name
+			}
 			line := formatIssueLine(issue, cwd)
 			metadata, known := analyzer.CheckMetadata(issue.Check)
 			if (profile == analyzer.ProfileAll || profile == analyzer.ProfileCalibration) && known && metadata.Maturity == analyzer.MaturityExperimental {
 				fmt.Println(line, "[experimental]")
 			} else {
 				fmt.Println(line)
+			}
+			if options.details {
+				printExplanation(issue, result.candidates[issue.Fingerprint()])
 			}
 		}
 		fmt.Printf("\n%d issue(s) found\n", len(issues))
@@ -93,7 +106,11 @@ func renderStats(stats analyzer.ExecutionStats, format string) error {
 		fmt.Printf("%s scope=%s executions=%d cache_hits=%d cache_misses=%d\n", group.Name, group.Scope, group.Executions, group.CacheHits, group.CacheMisses)
 	}
 	for _, pkg := range stats.Packages {
-		fmt.Printf("package %s type_complete=%t\n", pkg.Package, pkg.TypeComplete)
+		fmt.Printf("package %s type_complete=%t", pkg.Package, pkg.TypeComplete)
+		if pkg.SkippedLocal {
+			fmt.Print(" skipped_local=true")
+		}
+		fmt.Println()
 	}
 	for _, coverage := range stats.CheckCoverage {
 		fmt.Printf("check %s status=%s reason=%s\n", coverage.Check, coverage.Status, coverage.Reason)

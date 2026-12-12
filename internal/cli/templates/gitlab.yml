@@ -1,0 +1,11 @@
+solidlint:
+  image: golang:1.26
+  stage: test
+  before_script:
+    - go install github.com/ExtroNovosib/solidify/cmd/solidlint@v0.6.0
+  script:
+    - solidlint check -format=json ./... > solidlint.json
+  artifacts:
+    when: always
+    paths:
+      - solidlint.json

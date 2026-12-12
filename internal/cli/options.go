@@ -19,6 +19,7 @@ var legacyThresholdFlags = []string{
 }
 
 type checkOptions struct {
+	workflowFlags
 	rules, profile, enabledChecks                  string
 	format, analysis                               string
 	showVersion, includeTests, fail, cache         bool
@@ -39,10 +40,11 @@ func parseCheckOptions(args []string) (checkOptions, error) {
 	defaults := analyzer.DefaultConfig()
 	fs := flag.NewFlagSet("solidlint", flag.ContinueOnError)
 	options := checkOptions{thresholds: map[string]int{}}
+	options.register(fs)
 	fs.StringVar(&options.rules, "rules", "S,O,L,I,D", "comma-separated list of rules to run (S,O,L,I,D)")
 	fs.StringVar(&options.profile, "profile", string(analyzer.ProfileStable), "check profile: stable|all|calibration")
 	fs.StringVar(&options.enabledChecks, "enable-checks", "", "comma-separated concrete check IDs to enable")
-	fs.StringVar(&options.format, "format", "text", "output format: text|json|sarif")
+	fs.StringVar(&options.format, "format", "text", "output format: text|json|sarif|github|markdown")
 	fs.StringVar(&options.analysis, "analysis", "auto", "analysis mode: auto|syntax|types")
 	fs.BoolVar(&options.showVersion, "version", false, "print version and exit")
 	fs.BoolVar(&options.includeTests, "tests", false, "also lint _test.go files")
@@ -76,7 +78,7 @@ func parseCheckOptions(args []string) (checkOptions, error) {
 		_, _ = fmt.Fprintln(fs.Output(), "A .go target analyzes its containing package; directory targets are recursive.")
 		fs.PrintDefaults()
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(flagsBeforePaths(fs, args)); err != nil {
 		return checkOptions{}, err
 	}
 	options.set = map[string]bool{}
@@ -124,8 +126,8 @@ func (options checkOptions) thresholdFlagConflict() error {
 }
 
 func (options checkOptions) validate() error {
-	if options.format != "text" && options.format != "json" && options.format != "sarif" {
-		return fmt.Errorf("unknown format %q (expected text, json, or sarif)", options.format)
+	if options.format != "text" && options.format != "json" && options.format != "sarif" && options.format != "github" && options.format != "markdown" {
+		return fmt.Errorf("unknown format %q (expected text, json, sarif, github, or markdown)", options.format)
 	}
 	if options.analysis != "auto" && options.analysis != "syntax" && options.analysis != "types" {
 		return fmt.Errorf("unknown analysis mode %q (expected auto, syntax, or types)", options.analysis)

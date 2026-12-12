@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Share concurrent cache digest work and reuse parsed source bytes. Add opt-in stage timings and multiple output files per scan.
+- Add Git comparisons for affected packages and new fingerprints, watch mode, expanded diagnostics and detailed baseline diffs.
+- Add setup templates, a reusable GitHub Action, integration diagnostics, GitHub annotations, Markdown summaries and policy evaluation.
+
 ## v0.6.0
 
 - Allow ISP consumer analysis to use an independent package scope, including configuration and calibration support.

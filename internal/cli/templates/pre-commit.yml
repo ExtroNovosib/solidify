@@ -1,0 +1,9 @@
+repos:
+  - repo: local
+    hooks:
+      - id: solidlint
+        name: solidlint
+        language: system
+        entry: solidlint check ./...
+        pass_filenames: false
+        files: '(^|/)(.*\.go|go\.(mod|sum|work|work\.sum)|\.solidify\.yml|\.solidlint\.yml)$'

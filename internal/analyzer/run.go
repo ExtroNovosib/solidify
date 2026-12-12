@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Rules that can individually be enabled/disabled from the CLI.
@@ -25,6 +26,7 @@ var All = []Rule{RuleSRP, RuleOCP, RuleLSP, RuleISP, RuleDIP}
 type packageFiles struct {
 	dir              string
 	fset             *token.FileSet
+	sourceDigests    map[*ast.File]string
 	files            []*ast.File
 	info             *types.Info
 	typePkg          *types.Package
@@ -95,30 +97,77 @@ func Run(pkgs []*packageFiles, cfg Config, enabled map[Rule]bool) []Issue {
 // RunPlan executes a pre-resolved plan and returns deterministic structural
 // statistics describing which runner groups actually performed work.
 func RunPlan(pkgs []*packageFiles, cfg Config, plan ExecutionPlan) ([]Issue, ExecutionStats) {
+	return RunWithOptions(pkgs, cfg, plan, RunOptions{})
+}
+
+// RunWithOptions keeps the complete workspace for program checks, identity,
+// suppression and cache keys, even when only some package checks are needed.
+func RunWithOptions(pkgs []*packageFiles, cfg Config, plan ExecutionPlan, options RunOptions) ([]Issue, ExecutionStats) {
+	started := time.Now()
+	scope, fallback := changedPackageScope(pkgs, options.ChangedFiles)
 	pkgs = prepareRunPackages(pkgs, cfg)
+	if t := options.Timings; t != nil {
+		t.FilePolicy = time.Since(started)
+		t.Checks = make(map[string]time.Duration)
+	}
 	cfg.selectedChecks = plan.selectionCopy()
 	cache := initRunCache(pkgs, cfg, plan)
 	stats := newRunStats(plan, cfg)
-	all := runPackageScopedChecks(pkgs, cfg, plan, cache, stats)
+	stats.timings = options.Timings
+	local := pkgs
+	if scope != nil {
+		local = nil
+		for _, pkg := range pkgs {
+			if scope[pkg.pkgPath] {
+				local = append(local, pkg)
+			}
+		}
+	}
+	all := runPackageScopedChecks(local, cfg, plan, cache, stats)
 	all = append(all, runProgramScopedChecks(pkgs, cfg, plan, cache, stats)...)
 	reportRunDiagnostics(cfg, cache)
 	stampAnalysisRoots(all, pkgs)
 	owners := issueOwnerIndex(pkgs)
 	all = filterModeUnsupported(all, owners, cfg.AnalysisMode)
 	sortIssues(all)
-	all = applySuppressions(all, pkgs)
+	started = time.Now()
+	all = filterSuppressions(all, pkgs, options.OnSuppressed)
+	if t := options.Timings; t != nil {
+		t.Suppressions += time.Since(started)
+		if cache != nil {
+			t.CacheHash = time.Duration(cache.hashNanos.Load())
+			t.CacheLookup = time.Duration(cache.loadNanos.Load())
+		}
+	}
 	for index := range all {
 		packagePath := "workspace"
 		if pkg := owners[filepath.Clean(all[index].Pos.Filename)]; pkg != nil {
 			packagePath = pkg.pkgPath
 		}
+		all[index].packagePath = packagePath
 		if all[index].Subject == "" || all[index].Identity == "" {
 			all[index].Subject, all[index].Identity = deriveIssueIdentity(all[index], packagePath)
 		}
 	}
 	disambiguateIdentities(all, owners)
 	_ = FinalizeIssues(all, "workspace")
-	return all, stats.snapshot(pkgs)
+	result := stats.snapshot(pkgs)
+	if fallback != "" {
+		result.Warnings = append(result.Warnings, fallback)
+	}
+	if scope != nil {
+		for i := range result.Packages {
+			pkg := &result.Packages[i]
+			pkg.SkippedLocal = !scope[pkg.Package]
+		}
+		for i, coverage := range result.CheckCoverage {
+			check, _ := CheckMetadata(coverage.Check)
+			if check.Scope == ScopePackage && len(local) != len(pkgs) {
+				result.CheckCoverage[i] = checkCoverageFor(check, plan, cfg, local)
+			}
+		}
+	}
+	return all, result
 }
 
 // disambiguateIdentities qualifies findings that would otherwise share an
@@ -303,7 +352,9 @@ func executePackageJobs(jobs []packageJob, cfg Config, cache *packageCache, stat
 					local = cached
 					stats.execution(job.group.Name, true, cache != nil)
 				} else {
+					started := time.Now()
 					local = job.check.RunPackage(job.pkg, cfg)
+					stats.measured(job.group.Name, started)
 					local = filterGroupIssues(local, job.group)
 					cache.store(job.pkg, cacheID, local)
 					stats.execution(job.group.Name, false, cache != nil)
@@ -347,7 +398,9 @@ func runProgramScopedChecks(pkgs []*packageFiles, cfg Config, plan ExecutionPlan
 		}
 		issues, hit := cache.loadProgram(pkgs, group)
 		if !hit {
+			started := time.Now()
 			issues = filterGroupIssues(check.RunProgram(pkgs, cfg), group)
+			stats.measured(group.Name, started)
 			cache.storeProgram(pkgs, group, issues)
 		}
 		all = append(all, issues...)
@@ -411,11 +464,17 @@ func sortIssues(all []Issue) {
 // in a file covers every matching finding whose primary position is in that
 // file. ID is a concrete check ID or a rule family such as SOLID-I.
 func applySuppressions(issues []Issue, pkgs []*packageFiles) []Issue {
+	return filterSuppressions(issues, pkgs, nil)
+}
+
+func filterSuppressions(issues []Issue, pkgs []*packageFiles, onSuppressed func(Issue, string)) []Issue {
 	byFile, spansByFile := collectSuppressionMetadata(pkgs)
 	out := issues[:0]
 	for _, issue := range issues {
-		if !issueSuppressed(issue, byFile, spansByFile) {
+		if reason := suppressionReason(issue, byFile, spansByFile); reason == "" {
 			out = append(out, issue)
+		} else if onSuppressed != nil {
+			onSuppressed(issue, reason)
 		}
 	}
 	return out
@@ -423,6 +482,7 @@ func applySuppressions(issues []Issue, pkgs []*packageFiles) []Issue {
 
 type suppressionDirective struct {
 	rule      string
+	reason    string
 	line      int
 	fileLevel bool
 }
@@ -447,7 +507,7 @@ func parseSuppressionComment(text string) (directive suppressionDirective, candi
 	if !knownVerb || len(parts) < 3 || !IsKnownCheckID(parts[1]) {
 		return suppressionDirective{}, true, false
 	}
-	return suppressionDirective{rule: parts[1], fileLevel: fileLevel}, true, true
+	return suppressionDirective{rule: parts[1], fileLevel: fileLevel, reason: strings.Join(parts[2:], " ")}, true, true
 }
 
 type declarationSpan struct {
@@ -533,42 +593,42 @@ func suppressionDirectives(fset *token.FileSet, file *ast.File) map[string][]sup
 	return byFile
 }
 
-func issueSuppressed(
+func suppressionReason(
 	issue Issue,
 	byFile map[string][]suppressionDirective,
 	spansByFile map[string][]declarationSpan,
-) bool {
+) string {
 	for _, directive := range byFile[issue.Pos.Filename] {
 		if directive.fileLevel && directiveMatchesIssue(directive, issue) {
-			return true
+			return directive.reason
 		}
 	}
-	if locationHasSuppression(issue, issue.Pos, byFile, spansByFile) {
-		return true
+	if reason := locationSuppression(issue, issue.Pos, byFile, spansByFile); reason != "" {
+		return reason
 	}
 	for _, related := range issue.Related {
-		if locationHasSuppression(issue, related.Pos, byFile, spansByFile) {
-			return true
+		if reason := locationSuppression(issue, related.Pos, byFile, spansByFile); reason != "" {
+			return reason
 		}
 	}
-	return false
+	return ""
 }
 
-func locationHasSuppression(
+func locationSuppression(
 	issue Issue,
 	position token.Position,
 	byFile map[string][]suppressionDirective,
 	spansByFile map[string][]declarationSpan,
-) bool {
+) string {
 	for _, directive := range byFile[position.Filename] {
 		// File-level directives match only through the primary position, which
-		// issueSuppressed handles before consulting line-scoped locations.
+		// suppressionReason handles before consulting line-scoped locations.
 		if !directive.fileLevel && directiveMatchesIssue(directive, issue) &&
 			matchesSuppressionLocation(directive.line, position.Line, spansByFile[position.Filename]) {
-			return true
+			return directive.reason
 		}
 	}
-	return false
+	return ""
 }
 
 func directiveMatchesIssue(directive suppressionDirective, issue Issue) bool {

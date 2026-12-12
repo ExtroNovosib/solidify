@@ -1,0 +1,57 @@
+name: solidlint
+description: Check a Go module for SOLID design smells using a verified release
+inputs:
+  version:
+    description: Pinned solidlint release tag
+    default: v0.6.0
+  profile:
+    description: Override the project's check profile
+    default: ''
+  baseline:
+    description: Optional accepted findings file
+    default: ''
+  target:
+    description: One package pattern or directory
+    default: ./...
+  cache:
+    description: Restore and save the solidlint analysis cache
+    default: 'true'
+  upload-sarif:
+    description: Upload results to code scanning, including on finding exits
+    default: 'false'
+  fail:
+    description: Fail on findings at the configured severity
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Restore analysis cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/solidlint-cache
+        key: solidlint-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ github.sha }}
+        restore-keys: |
+          solidlint-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-
+    - name: Verify release and check Go code
+      id: lint
+      shell: bash
+      env:
+        SOLID_VERSION: ${{ inputs.version }}
+        SOLID_PROFILE: ${{ inputs.profile }}
+        SOLID_BASELINE: ${{ inputs.baseline }}
+        SOLID_TARGET: ${{ inputs.target }}
+        SOLID_CACHE: ${{ inputs.cache }}
+        SOLID_SARIF: ${{ inputs.upload-sarif }}
+        SOLID_FAIL: ${{ inputs.fail }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"
+    - name: Publish code scanning results
+      if: steps.lint.outputs.sarif != ''
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ steps.lint.outputs.sarif }}
+        category: solidlint
+    - name: Apply finding exit status
+      if: steps.lint.outputs.status == '1'
+      shell: bash
+      run: exit 1
