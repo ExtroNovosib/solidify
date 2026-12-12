@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.7.0
+
+- Reuse workspace analysis in watch and the new stdio language server. Cache verified base findings for repeated Git comparisons.
+- Add guided setup, pull request annotations, fork-safe GitHub reporting and read-only threshold tuning.
+- Show affected findings in threshold comparisons. Distinguish method verbs from lookalike names such as Settings in consumer-role.
+- Avoid recommending a single narrower constructor role for parameters stored in multiple fields. Recognize dependencies forwarded to imported structs.
+
 - Share concurrent cache digest work and reuse parsed source bytes. Add opt-in stage timings and multiple output files per scan.
 - Add Git comparisons for affected packages and new fingerprints, watch mode, expanded diagnostics and detailed baseline diffs.
 - Add setup templates, a reusable GitHub Action, integration diagnostics, GitHub annotations, Markdown summaries and policy evaluation.

@@ -3,6 +3,8 @@ MODULE := solidlint
 COMMAND := ./cmd/solidlint
 GO := go
 GOFLAGS ?=
+# End-to-end suites also build CLI and plugin binaries on cold machines.
+E2E_TIMEOUT ?= 30m
 LDFLAGS ?=
 TEST_VERSION ?= v0.0.0-ci
 COVERAGE_FLOOR ?= 80
@@ -67,7 +69,7 @@ test-integration:
 test-e2e:
 	@names="$$($(GO) test $(GOFLAGS) ./tests/e2e -list '^Test' | awk '/^Test/ && $$0 !~ /^($(E2E_ORDINARY_EXCLUDED_TESTS))$$/ { printf "%s|", $$0 }' | sed 's/|$$//')"; \
 		test -n "$$names" || (echo "no ordinary E2E tests were discovered" >&2; exit 1); \
-		$(GO) test $(GOFLAGS) ./tests/e2e -run "^($$names)$$" -count=1
+		$(GO) test $(GOFLAGS) ./tests/e2e -run "^($$names)$$" -timeout=$(E2E_TIMEOUT) -count=1
 
 test-race:
 	$(GO) test $(GOFLAGS) -race $(RACE_PKG)
@@ -104,7 +106,7 @@ smoke: build
 	$(BUILD) testdata/clean
 
 precision:
-	$(GO) test ./internal/analyzer -run '^(TestPrecisionCorpus|TestStableEvaluationManifestCoverageAndVerdicts|TestStableEvaluationEdgeStyles|TestTunnel.*)$$' -count=1
+	$(GO) test ./internal/analyzer -run '^(TestPrecisionCorpus|TestConsumerRoleVerbBoundaries|TestConstructorRoleMultipleStoredFields|TestCheckISPUnusedDependency_CrossPackageFieldTransfers|TestStableEvaluationManifestCoverageAndVerdicts|TestStableEvaluationEdgeStyles|TestTunnel.*)$$' -count=1
 
 cli-e2e: build
 	$(BUILD) -profile=stable -format=json -fail=false ./testdata/violations > $(BUILD_DIR)/stable.json
@@ -112,7 +114,7 @@ cli-e2e: build
 	$(BUILD) -analysis=syntax -fail=false ./testdata/clean
 
 plugin-module-e2e:
-	$(GO) test $(GOFLAGS) ./tests/e2e -run '^TestCustomGolangCIModulePluginHonorsSelectedChecks$$' -count=1
+	$(GO) test $(GOFLAGS) ./tests/e2e -run '^TestCustomGolangCIModulePluginHonorsSelectedChecks$$' -timeout=$(E2E_TIMEOUT) -count=1
 
 plugin-go-e2e: $(BUILD_DIR)
 	@if [ "$$(uname -s)" = Linux ]; then \

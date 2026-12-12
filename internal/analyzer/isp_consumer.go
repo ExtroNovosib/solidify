@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // checkISPConsumerRoles is the explicit, higher-precision companion to the
@@ -179,10 +181,10 @@ const (
 )
 
 func methodCapability(name string) capability {
-	if hasMethodPrefix(name, "Get", "List", "Find", "Lookup", "Load", "Read", "Count", "Is", "Has") {
+	if hasCapabilityVerb(name, "Get", "List", "Find", "Lookup", "Load", "Read", "Count", "Is", "Has") {
 		return methodCapabilityRead
 	}
-	if hasMethodPrefix(name, "Add", "Apply", "Archive", "Cancel", "Claim", "Create", "Delete", "Dismiss", "Enqueue", "Finish", "Mark", "Publish", "Recover", "Remember", "Remove", "Renew", "Requeue", "Request", "Save", "Set", "Start", "Store", "Update", "Write", "Touch", "Ensure") {
+	if hasCapabilityVerb(name, "Add", "Apply", "Archive", "Cancel", "Claim", "Create", "Delete", "Dismiss", "Enqueue", "Finish", "Mark", "Publish", "Recover", "Remember", "Remove", "Renew", "Requeue", "Request", "Save", "Set", "Start", "Store", "Update", "Write", "Touch", "Ensure") {
 		return methodCapabilityWrite
 	}
 	return methodCapabilityOther
@@ -191,7 +193,7 @@ func methodCapability(name string) capability {
 func queueWorkerCapabilitySplit(used, unused []string) bool {
 	workerMethods := 0
 	for _, method := range unused {
-		if hasMethodPrefix(method, "Claim", "Renew", "Recover", "Requeue") {
+		if hasCapabilityVerb(method, "Claim", "Renew", "Recover", "Requeue") {
 			workerMethods++
 		}
 	}
@@ -199,16 +201,32 @@ func queueWorkerCapabilitySplit(used, unused []string) bool {
 		return false
 	}
 	for _, method := range used {
-		if hasMethodPrefix(method, "Cancel", "Create", "Enqueue", "Request") {
+		if hasCapabilityVerb(method, "Cancel", "Create", "Enqueue", "Request") {
 			return true
 		}
 	}
 	return false
 }
 
+// hasMethodPrefix preserves the broader transport-workflow name heuristic.
 func hasMethodPrefix(name string, prefixes ...string) bool {
 	for _, prefix := range prefixes {
 		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCapabilityVerb(name string, prefixes ...string) bool {
+	for _, prefix := range prefixes {
+		tail, ok := strings.CutPrefix(name, prefix)
+		if !ok {
+			continue
+		}
+		// Match a complete verb. Settings and IssueToken are not Set and Is.
+		next, _ := utf8.DecodeRuneInString(tail)
+		if tail == "" || unicode.IsUpper(next) || unicode.IsDigit(next) || next == '_' {
 			return true
 		}
 	}
@@ -508,7 +526,9 @@ func (flows *dependencyFieldFlows) consumed(field *types.Var) bool {
 	deferred := map[*types.Var]bool{}
 	consumed := false
 	for _, selector := range flows.selectors[field] {
-		if destination, ok := flows.flowDestination(selector); ok {
+		// The selector index only covers this package. A field in another
+		// package may have readers there, so treat that transfer as an escape.
+		if destination, ok := flows.flowDestination(selector); ok && destination.Pkg() == field.Pkg() {
 			deferred[destination] = true
 			continue
 		}

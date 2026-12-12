@@ -25,7 +25,10 @@ normally a boundary object rather than a consumer-owned capability set.
 The numeric fallback requires an interface with at least four methods and a
 used-method percentage below `isp_usage_ratio_percent`. It also recognizes
 high-confidence lookup/mutation capability leaks, such as a trace reader
-receiving stage-mutation operations. Unknown interface escapes remain clean
+receiving stage-mutation operations. A verb matches the whole method name
+or ends before an uppercase letter, a digit or an underscore. For example,
+`SetSettings` indicates a mutation while `Settings` does not. Likewise,
+`IsActive` indicates a query while `IssueToken` does not. Unknown interface escapes remain clean
 rather than being guessed at.
 
 ## Examples

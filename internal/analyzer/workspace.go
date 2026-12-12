@@ -46,7 +46,14 @@ func LoadWorkspaceForPlan(paths []string, includeTests bool, mode string, plan E
 // LoadWorkspaceForRun can reuse the exact bytes parsed by go/packages for
 // cache keys. Uncached analyses need neither hashing nor a second read.
 func LoadWorkspaceForRun(paths []string, includeTests bool, mode string, plan ExecutionPlan, cache bool, timings *Timings) ([]*packageFiles, []string, error) {
-	req := workspaceLoadRequirements(mode, plan)
+	cfg := Config{IncludeTests: includeTests, AnalysisMode: mode, CacheEnabled: cache}
+	return (*WorkspaceSession)(nil).Load(paths, cfg, plan, timings)
+}
+
+// Load returns a fresh set of package records for the complete, unfiltered
+// workspace. Only long-lived callers keep a session between scans.
+func (s *WorkspaceSession) Load(paths []string, cfg Config, plan ExecutionPlan, timings *Timings) ([]*packageFiles, []string, error) {
+	req := workspaceLoadRequirements(cfg.AnalysisMode, plan)
 	if timings != nil {
 		req.hashNanos = new(atomic.Int64)
 		started := time.Now()
@@ -55,15 +62,19 @@ func LoadWorkspaceForRun(paths []string, includeTests bool, mode string, plan Ex
 			timings.SourceHash = time.Duration(req.hashNanos.Load())
 		}()
 	}
-	if cache {
+	if cfg.CacheEnabled || s != nil {
 		req.digests = &sync.Map{}
 	}
-	return loadWorkspace(paths, includeTests, req)
+	if s != nil {
+		return s.refresh(paths, cfg, plan, req)
+	}
+	return loadWorkspace(paths, cfg.IncludeTests, req)
 }
 
 type workspaceRequirements struct {
 	digests        *sync.Map
 	hashNanos      *atomic.Int64
+	sizes          *types.Sizes
 	mode           string
 	needsTypeInfo  bool
 	strictTypeInfo bool
@@ -120,6 +131,9 @@ func loadWorkspace(paths []string, includeTests bool, requirements workspaceRequ
 		return nil, nil, hardErr
 	}
 	selected := selectLoadedPackages(loaded, includeTests)
+	if requirements.sizes != nil && len(loaded) > 0 {
+		*requirements.sizes = loaded[0].TypesSizes
+	}
 	root := canonicalWorkspaceRoot(loaded, workspaceDir(paths))
 	pkgs := packageFilesFromLoaded(selected, root, requirements.needsTypeInfo)
 	if requirements.digests != nil {
@@ -185,6 +199,9 @@ func workspacePackagesLoadModeForRequirements(includeTests bool, requirements wo
 		// initial package's go/types graph already exposes direct imported
 		// package identities through pkg.Types.Imports().
 		loadMode |= packages.NeedImports | packages.NeedTypes | packages.NeedTypesInfo
+		if requirements.sizes != nil {
+			loadMode |= packages.NeedTypesSizes
+		}
 	}
 	if includeTests {
 		loadMode |= packages.NeedForTest
@@ -565,6 +582,7 @@ type filteredSnapshotBuilder struct {
 	byPath map[string]*packageFiles
 	built  map[string]*types.Package
 	state  map[string]uint8
+	sizes  types.Sizes // set for session reloads of unfiltered packages
 }
 
 // newFilteredSnapshotBuilder rebuilds only the given packages; imports of any
@@ -602,7 +620,9 @@ func (b *filteredSnapshotBuilder) rebuild(pkg *packageFiles) *types.Package {
 		return nil
 	}
 	b.state[pkg.pkgPath] = 1
-	pkg.filteredRebuilds++
+	if b.sizes == nil {
+		pkg.filteredRebuilds++
+	}
 	importer := filteredPackageImporter{
 		resolve: func(path string) *types.Package {
 			if dependency := b.byPath[path]; dependency != nil {
@@ -624,6 +644,12 @@ func (b *filteredSnapshotBuilder) rebuild(pkg *packageFiles) *types.Package {
 				firstErr = err
 			}
 		},
+	}
+	if b.sizes != nil {
+		config.Sizes = b.sizes
+		config.GoVersion = pkg.typePkg.GoVersion()
+		info.Instances = make(map[*ast.Ident]types.Instance)
+		info.FileVersions = make(map[*ast.File]string)
 	}
 	checked, err := config.Check(pkg.pkgPath, pkg.fset, pkg.files, info)
 	if firstErr == nil {

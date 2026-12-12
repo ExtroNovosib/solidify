@@ -18,6 +18,35 @@ func calibrationISPIssues(t *testing.T, source string) []Issue {
 	return CheckISPWithTypes(fset, files, typeCheckSource(t, fset, files), calibrationISPConfig(), nil)
 }
 
+func TestConsumerRoleVerbBoundaries(t *testing.T) {
+	const source = `package profile
+type Reader interface {
+	GetProfile() string
+	METHOD() string
+	ListTeams() []string
+}
+type Service struct{ reader Reader }
+func (s *Service) Profile() string { return s.reader.GetProfile() }`
+	for _, tt := range []struct {
+		name string
+		want int
+	}{
+		{"Settings", 0}, {"Preferences", 0}, {"Address", 0}, {"Starter", 0},
+		{"Set", 1}, {"SetSettings", 1}, {"SetURL", 1}, {"Set2FA", 1},
+		{"Set_Name", 1}, {"SetÜberblick", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			issues := calibrationISPIssues(t, strings.Replace(source, "METHOD", tt.name, 1))
+			if got := issuesWithCheck(issues, CheckISPConsumerRole); len(got) != tt.want {
+				t.Fatalf("want %d consumer warnings, got %v", tt.want, got)
+			}
+		})
+	}
+	if methodCapability("IssueToken") != methodCapabilityOther || methodCapability("IsActive") != methodCapabilityRead {
+		t.Fatal("only IsActive is a query")
+	}
+}
+
 func TestCheckISPConsumerRole_CalibratedFieldAnalysis(t *testing.T) {
 	source := `package p
 

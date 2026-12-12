@@ -345,3 +345,43 @@ func TestWorkflowChangedScopeFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchExternalControlAndSymlink(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "app")
+	lib := filepath.Join(dir, "source")
+	work := filepath.Join(dir, "outside", "go.work")
+	writeCLIModule(t, root, "")
+	workflowFile(t, filepath.Join(lib, "go.mod"), "module example.com/lib\n\ngo 1.25.0\n")
+	source := filepath.Join(lib, "lib.go")
+	workflowFile(t, source, "package lib\n")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(lib, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Setenv("GOWORK", work)
+	opts := checkOptions{session: &analyzer.WorkspaceSession{}, paths: []string{root}}
+	snapshot := func() string {
+		t.Helper()
+		value, err := watchSnapshot(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	const layout = "go 1.26.0\nuse (\n ../app\n ../link\n)\n"
+	workflowFile(t, work, layout)
+	first := snapshot()
+	if snapshot() != first {
+		t.Fatal("unchanged workspace retriggered watch")
+	}
+	workflowFile(t, work, layout+"// control changed\n")
+	next := snapshot()
+	if next == first {
+		t.Fatal("external go.work edit was missed")
+	}
+	workflowFile(t, source, "package lib\ntype Port interface { Close() }\n")
+	if snapshot() == next {
+		t.Fatal("edit under symlinked workspace root was missed")
+	}
+}

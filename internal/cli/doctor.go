@@ -68,11 +68,16 @@ func runDoctor(args []string, build BuildInfo) int {
 	if opts.format == "json" {
 		return encodeCommandJSON(env)
 	}
+	printEnvironment(env)
+	return 0
+}
+
+func printEnvironment(env environmentReport) {
 	fmt.Println("Go", env.Go)
-	if plugin == "" {
+	if env.GolangCI == "" {
 		fmt.Println("Optional golangci-lint not found on PATH")
 	} else {
-		fmt.Println("golangci-lint", plugin)
+		fmt.Println("golangci-lint", env.GolangCI)
 	}
 	if env.Config == "" {
 		env.Config = "defaults"
@@ -88,5 +93,4 @@ func runDoctor(args []string, build BuildInfo) int {
 	for _, w := range env.Warnings {
 		fmt.Println("Warning", w)
 	}
-	return 0
 }

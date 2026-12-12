@@ -20,6 +20,7 @@ var legacyThresholdFlags = []string{
 
 type checkOptions struct {
 	workflowFlags
+	session                                        *analyzer.WorkspaceSession
 	rules, profile, enabledChecks                  string
 	format, analysis                               string
 	showVersion, includeTests, fail, cache         bool

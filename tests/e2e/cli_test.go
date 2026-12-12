@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -30,8 +31,14 @@ func TestAllProfileSelfScanHasNoCoordinatorComplexFunctionFindings(t *testing.T)
 	if result.exitCode != 0 {
 		t.Fatalf("solidlint exited %d: %s", result.exitCode, result.stderr)
 	}
-	if strings.Contains(result.stdout, `"id":"SOLID-S/complex-function"`) {
-		t.Fatalf("CLI coordinator regressed into a complex function finding:\n%s", result.stdout)
+	var findings []struct{ ID, Subject string }
+	if err := json.Unmarshal([]byte(result.stdout), &findings); err != nil {
+		t.Fatal(err)
+	}
+	for _, issue := range findings {
+		if issue.ID == "SOLID-S/complex-function" {
+			t.Errorf("CLI coordinator regressed into a complex function finding: %s", issue.Subject)
+		}
 	}
 }
 
@@ -193,16 +200,44 @@ type processResult struct {
 	stdout, stderr string
 }
 
+// Build one immutable binary with a private cold Go cache per test process.
+// Each journey still launches its own CLI process with separate inputs.
+var suiteCLI struct {
+	once        sync.Once
+	dir, binary string
+	err         error
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if suiteCLI.dir != "" {
+		if err := os.RemoveAll(suiteCLI.dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
 func buildCLI(t *testing.T, root string) string {
 	t.Helper()
-	binary := filepath.Join(t.TempDir(), "solidlint")
-	command := exec.Command("go", "build", "-o", binary, "./cmd/solidlint")
-	command.Dir = root
-	command.Env = append(os.Environ(), "GOCACHE="+filepath.Join(t.TempDir(), "go-build"))
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build CLI: %v\n%s", err, output)
+	suiteCLI.once.Do(func() {
+		suiteCLI.dir, suiteCLI.err = os.MkdirTemp("", "solidlint-e2e-*")
+		if suiteCLI.err != nil {
+			return
+		}
+		suiteCLI.binary = filepath.Join(suiteCLI.dir, "solidlint")
+		command := exec.Command("go", "build", "-o", suiteCLI.binary, "./cmd/solidlint")
+		command.Dir = root
+		command.Env = append(os.Environ(), "GOCACHE="+filepath.Join(suiteCLI.dir, "go-build"))
+		if output, err := command.CombinedOutput(); err != nil {
+			suiteCLI.err = fmt.Errorf("build CLI: %w\n%s", err, output)
+		}
+	})
+	if suiteCLI.err != nil {
+		t.Fatal(suiteCLI.err)
 	}
-	return binary
+	return suiteCLI.binary
 }
 
 func runCLI(t *testing.T, binary, root string, args ...string) processResult {

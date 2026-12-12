@@ -42,7 +42,8 @@ func TestCIWorkflowContract(t *testing.T) {
 	for _, required := range []string{
 		"on:\n  push:\n    branches: [master]\n  pull_request: {}",
 		"  cancel-in-progress: true",
-		"golangci/golangci-lint-action@v8\n        with: {version: v2.12.2, install-only: true}",
+		"go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2",
+		"bash scripts/action_test.sh",
 		"make check-fast GOLANGCI_LINT=golangci-lint",
 		"golang.org/x/vuln/cmd/govulncheck@v1.7.0",
 		"github/codeql-action/upload-sarif@v3",

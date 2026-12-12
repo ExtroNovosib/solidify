@@ -12,8 +12,23 @@ solidlint doctor ./...
 solidlint check -fail=false ./...
 ```
 
-`init` writes the same stable configuration as `config init`. Use `-dir` to
-choose a project. Generation is non-interactive. Existing destinations stop the
+For an existing Go module, run `solidlint init --guided` in the directory with
+`go.mod` or specify `-dir`. Review the profile, package count and findings,
+then choose integrations. Press Enter for GitHub and pre-commit, or enter
+`none` for configuration only. You can also preselect a single CLI integration
+with `-target`. Existing configurations, workflows and baselines are preserved.
+
+Only type `accept` if you have reviewed every displayed finding. Supply a
+specific reason of at least 12 characters. Incomplete scans never offer
+blanket acceptance. Setup lists new files and requires confirmation before
+writing. Decline the last prompt to leave the directory unchanged. If you
+accepted debt or already had a baseline, the new integrations pass
+`-baseline=.solidlint-baseline.json`. Add this option to your own local checks
+too. Existing jobs and hooks need the option added separately. Run
+`pre-commit install` to activate a generated hook.
+
+Without `--guided`, `init` writes the same stable configuration as `config init`.
+Use `-dir` to choose a project. Generation is non-interactive. Existing destinations stop the
 operation before writing files unless you specify `-force`. Integration targets
 keep an existing `.solidlint.yml` or `.solidify.yml`. Review generated files
 before committing, especially in repositories that already have CI jobs.
@@ -27,9 +42,13 @@ before committing, especially in repositories that already have CI jobs.
 | `solidlint init -target=make` | `solidlint.mk` | Run `make -f solidlint.mk solidlint` or include it in the Makefile |
 | `solidlint init -target=golangci` | `.custom-gcl.yml` and `.golangci.yml` | Build the custom executable as described in the README |
 
-The standalone CI templates pin v0.6.0 and only use flags available in that
-release. Upgrade the pin when you adopt newer commands. The GolangCI target
-only creates plugin files. Its settings are independent of CLI configuration.
+Release builds from v0.7.0 onward pin their own tag in generated integrations.
+Development builds cannot assume an unpublished tag exists. They use v0.6.0
+in standalone templates. The GitHub compatibility workflow compares against
+a temporary reviewed base on PRs, or uses your explicit baseline if supplied.
+Forks get text diagnostics. Use the source action below for native Git
+comparisons and annotations. The GolangCI target only creates plugin files.
+Its settings are independent of CLI configuration.
 
 `doctor` resolves the policy and runs a diagnostic scan. It lists the Go and
 optional GolangCI executables, the selected profile, checks available to the
@@ -111,6 +130,13 @@ if that is the comparison you need. Fetch the revision in shallow CI checkouts.
   may require additional dependency downloads. External local replacements
   must also be resolvable in the snapshot.
 
+`-new-from` caches only fingerprint sets from successful, complete base scans.
+The key includes the resolved commit, repository, targets, Go environment,
+effective policy and exact executable. Repeated comparisons still analyze the
+working tree and honor expired baseline entries. A base with mutable inputs
+such as local replacements or a Go workspace bypasses this cache. Set
+`-cache-debug` to see hits, or `-cache=false` to bypass reuse.
+
 Neither mode writes an acceptance baseline. To review debt directly, run
 `solidlint baseline diff -details -baseline .solidlint-baseline.json ./...`.
 Text includes locations and reasons. JSON includes full added findings, stale
@@ -160,7 +186,12 @@ cannot establish a false positive.
 v4. Use equivalent targets and policy when comparing releases. Repeat
 `-compare-threshold` to trial several overrides in a second analysis. Each
 comparison lists added and removed fingerprints and an unchanged count. No
-threshold, baseline or suppression is changed automatically.
+threshold, baseline or suppression is changed automatically. Threshold
+comparisons also identify each affected symbol and location. Run
+`solidlint tune ./...` for a read-only preview using observed measurements.
+See [threshold tuning](tuning.md) for the sampling criteria and limitations.
+Watch and [the editor server](editor.md) reuse package data as documented
+in [incremental analysis](incremental.md).
 
 ## Reusable GitHub Action
 
@@ -177,26 +208,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version: '1.26.x'
       - uses: ./
         with:
-          version: v0.6.0
-          profile: stable
+          version: source
+          mode: auto
+          annotations: 'true'
           target: ./...
           cache: 'true'
           upload-sarif: 'true'
           fail: 'true'
 ```
 
-The action supports Linux and macOS, amd64 and arm64. It downloads the pinned
-archive and release checksums over HTTPS and verifies SHA-256 before extraction.
-The input `baseline` is optional. Omit `profile` to respect project policy.
-The default is text enforcement with caching on and SARIF upload off.
-Enable upload only where code scanning and the required permission are
-available. With upload enabled the action submits SARIF before propagating
-the finding exit status.
+By default the action builds the CLI from its own pinned checkout with
+`GOWORK=off`. The caller's project is analyzed with its usual Go workspace.
+For Linux or macOS on amd64 or arm64, you can pass an explicit release
+`version` to download the archive and verify SHA-256 against its release
+checksums. Older v0.6.0 binaries require `mode: full` on PRs and print text.
 
-Run `bash scripts/action_test.sh` to check release selection, checksum handling,
-SARIF and exit codes offline with a locally built archive.
+Both `mode: auto` and `mode: new` compare pull requests to the event's base
+SHA and run full checks on pushes. Pass `new-from` to select an explicit
+revision, or `mode: full` to always scan all findings. Missing revisions are
+errors. Fetch the base in the checkout step. Omit `profile` to respect the
+project's configuration. Use the optional `baseline` input for accepted debt.
+
+By default, annotations and caching are enabled and SARIF upload is disabled.
+Enable uploads only for repositories with code scanning and the required
+permissions. The action produces inline annotations and a SARIF file from
+one current scan. It publishes the file before returning the finding exit
+status. On pull requests from forks, annotations stay visible and uploads
+are skipped even when requested.
+
+Run `bash scripts/action_test.sh` for offline tests of release checksums,
+source builds, change comparisons, forks, full scans and finding exit status.

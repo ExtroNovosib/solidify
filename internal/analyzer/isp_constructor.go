@@ -140,6 +140,28 @@ func checkISPConstructorRoles(fset *token.FileSet, files []*ast.File, info *type
 				}
 				return true
 			})
+			// A single field's interface is not necessarily sufficient when the
+			// parameter is also stored in other fields, even in another literal.
+			stored := map[types.Object]int{}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				literal, ok := n.(*ast.CompositeLit)
+				if !ok || info.TypeOf(literal) == nil {
+					return true
+				}
+				if _, ok := info.TypeOf(literal).Underlying().(*types.Struct); !ok {
+					return true
+				}
+				for _, element := range literal.Elts {
+					value := element
+					if pair, ok := element.(*ast.KeyValueExpr); ok {
+						value = pair.Value
+					}
+					if root := origin(value); root != nil {
+						stored[root]++
+					}
+				}
+				return true
+			})
 			reported := map[types.Object]bool{}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				literal, ok := n.(*ast.CompositeLit)
@@ -173,7 +195,7 @@ func checkISPConstructorRoles(fset *token.FileSet, files []*ast.File, info *type
 						field = structure.Field(index)
 					}
 					root := origin(value)
-					if root == nil || field == nil || reported[root] || escaped[root] {
+					if root == nil || field == nil || reported[root] || escaped[root] || stored[root] != 1 {
 						continue
 					}
 					parameter := root.Type()

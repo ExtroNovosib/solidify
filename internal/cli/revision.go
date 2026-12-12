@@ -8,8 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/ExtroNovosib/solidify/internal/analyzer"
 )
 
 type revision struct {
@@ -150,10 +148,17 @@ func (r revision) snapshot(tmp string, paths []string) ([]string, error) {
 	return targets, nil
 }
 
-func comparisonIssues(policy checkPolicy) ([]analyzer.Issue, error) {
+func comparisonFingerprints(policy checkPolicy) (map[string]bool, error) {
 	rev, err := resolveRevision(policy.options.paths, policy.options.newFrom)
 	if err != nil {
 		return nil, err
+	}
+	cache := baseCache(rev, policy)
+	if keys, hit := cache.read(); hit {
+		if policy.config.CacheDiagnostics {
+			fmt.Fprintln(os.Stderr, "solidlint: comparison cache hit", rev.commit)
+		}
+		return keys, nil
 	}
 	tmp, err := os.MkdirTemp("", "solidlint-base-*")
 	if err != nil {
@@ -164,6 +169,7 @@ func comparisonIssues(policy checkPolicy) ([]analyzer.Issue, error) {
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}
+	policy.options.session = nil
 	policy.options.paths = paths
 	policy.options.newFrom = ""
 	policy.options.timings = false
@@ -175,20 +181,26 @@ func comparisonIssues(policy checkPolicy) ([]analyzer.Issue, error) {
 	if len(base.warnings) > 0 {
 		return nil, fmt.Errorf("incomplete base analysis: %s", strings.Join(base.warnings, ", "))
 	}
-	return base.issues, nil
+	existing := make(map[string]bool, len(base.issues))
+	keys := make([]string, 0, len(base.issues))
+	for _, issue := range base.issues {
+		id := issue.Fingerprint()
+		keys = append(keys, id)
+		existing[id] = true
+	}
+	if cache.path != "" && selfContainedBase(filepath.Join(tmp, "source")) {
+		cache.store(keys)
+	}
+	return existing, nil
 }
 
 func restrictNewFindings(policy checkPolicy, result *analysisResult) error {
 	if policy.options.newFrom == "" {
 		return nil
 	}
-	issues, err := comparisonIssues(policy)
+	existing, err := comparisonFingerprints(policy)
 	if err != nil {
 		return fmt.Errorf("-new-from %s: %w", policy.options.newFrom, err)
-	}
-	existing := map[string]bool{}
-	for _, issue := range issues {
-		existing[issue.Fingerprint()] = true
 	}
 	for _, entry := range result.expired {
 		delete(existing, entry)

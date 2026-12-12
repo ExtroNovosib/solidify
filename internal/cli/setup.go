@@ -35,11 +35,12 @@ var integrations = map[string]integration{
 	"golangci":   {[]setupFile{{".custom-gcl.yml", "custom.yml"}, {".golangci.yml", "golangci.yml"}}, "Run go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 custom -v then ./.bin/golangci-lint-solidlint run ./... . CLI-only checks require a separate scan."},
 }
 
-func runInit(args []string) int {
+func runInit(args []string, build BuildInfo) int {
 	fs := flag.NewFlagSet("solidlint init", flag.ContinueOnError)
 	target := fs.String("target", "config", "config, github, gitlab, pre-commit, make or golangci")
 	dir := fs.String("dir", ".", "project directory")
 	force := fs.Bool("force", false, "replace existing integration files after review")
+	guided := fs.Bool("guided", false, "preview the project, choose integrations and review existing debt interactively")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -49,6 +50,15 @@ func runInit(args []string) int {
 	choice, ok := integrations[*target]
 	if !ok || fs.NArg() != 0 {
 		return configUsageError("expected init -target=config|github|gitlab|pre-commit|make|golangci [-dir path]")
+	}
+	if *guided {
+		if *force {
+			return configUsageError("--guided preserves existing files and cannot be used with -force")
+		}
+		if err := guidedInit(*dir, *target, build, os.Stdin, os.Stdout); err != nil {
+			return configUsageError(err.Error())
+		}
+		return 0
 	}
 	existing, err := configpkg.FindInDir(*dir)
 	if err != nil {
@@ -62,14 +72,14 @@ func runInit(args []string) int {
 		}
 		files = append([]setupFile{{config, ""}}, files...)
 	}
-	if err := installTemplates(*dir, files, *force); err != nil {
+	if err := installTemplates(*dir, files, *force, build.Version, nil); err != nil {
 		return configUsageError(err.Error())
 	}
 	fmt.Println(choice.next)
 	return 0
 }
 
-func installTemplates(dir string, files []setupFile, force bool) error {
+func checkDestinations(dir string, files []setupFile, force bool) error {
 	// Check every destination before creating even the first file.
 	for _, file := range files {
 		path := filepath.Join(dir, file.path)
@@ -92,10 +102,21 @@ func installTemplates(dir string, files []setupFile, force bool) error {
 			return fmt.Errorf("%s exists, review it before using -force", path)
 		}
 	}
+	return nil
+}
+
+func installTemplates(dir string, files []setupFile, force bool, version string, baseline []byte) error {
+	if err := checkDestinations(dir, files, force); err != nil {
+		return err
+	}
 	for _, file := range files {
 		data := configpkg.InitYAML()
-		if file.template != "" {
-			content, err := templates.ReadFile("templates/" + file.template)
+		switch file.template {
+		case "":
+		case "baseline":
+			data = baseline
+		default:
+			content, err := integrationTemplate(file.template, version, baseline != nil)
 			if err != nil {
 				return err
 			}

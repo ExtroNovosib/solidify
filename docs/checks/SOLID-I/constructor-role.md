@@ -25,4 +25,4 @@ func NewRunner(s executionStore) *Runner { return &Runner{store:s} }
 
 ## Limitations and remediation
 
-Compares complete Go method sets and follows aliases and variadic indexing. Extra constructor-time methods, ambiguous aliases and unknown escapes prevent a recommendation. Review the reported evidence in context. Prefer a behavior-preserving correction or extraction. Intentional debt may use a reason-bearing suppression or a reviewed baseline v5 entry; this check does not supply automatic source fixes.
+Compares complete Go method sets and follows aliases and variadic indexing. Extra constructor-time methods, ambiguous aliases and unknown escapes prevent a recommendation. The check also skips a parameter stored in multiple struct-literal fields, because one field's interface may not satisfy the others. Review the reported evidence in context. Prefer a behavior-preserving correction or extraction. Intentional debt may use a reason-bearing suppression or a reviewed baseline v5 entry; this check does not supply automatic source fixes.

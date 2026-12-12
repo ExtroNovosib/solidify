@@ -17,16 +17,19 @@ The check uses `isp.consumer_packages` as its package filter. An omitted or
 empty list inherits `architecture.logic_packages`. It skips composition roots
 and wiring aggregates: exported types whose names end in `Bundle`, `Deps`,
 `Dependencies`, or `Stores`. `isp.wiring_aggregate_suffixes` replaces that
-suffix list when set. It
-follows only direct struct-field transfers. Any call, return, local variable,
-or unresolved flow is treated conservatively as consumed instead of becoming a
-finding.
+suffix list when set. The check follows direct struct-field transfers within
+the package. Assigning a dependency to a field declared in another package
+counts as consumption because readers there are outside the local analysis.
+The receiving field can still be reported when its own package is analyzed.
+Calls, returns, local variables, and unresolved flows also count as consumption.
 
 ## Examples
 
 Positive: [unused-flow unit fixture](../../../internal/analyzer/isp_consumer_test.go)
 
 Clean: [consumed-flow unit fixture](../../../internal/analyzer/isp_consumer_test.go)
+
+Cross-package forwarding: [wiring and application fixture](../../../internal/analyzer/isp_flow_test.go)
 
 ```go
 type Ports struct {

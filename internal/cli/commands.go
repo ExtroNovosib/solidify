@@ -392,6 +392,10 @@ func runBaselineCommand(args []string, build BuildInfo) int {
 		fmt.Fprintln(os.Stderr, "solidlint:", err)
 		return 2
 	}
+	return processBaseline(operation, options, result)
+}
+
+func processBaseline(operation string, options checkOptions, result analysisResult) int {
 	annotation := baselinepkg.Annotation{Reason: options.baselineReason, Owner: options.baselineOwner, Expires: options.baselineExpires}
 	if operation == "init" {
 		document, diff, updateErr := baselinepkg.Update(baselinepkg.Document{Version: baselinepkg.Version}, result.issues, annotation, true)

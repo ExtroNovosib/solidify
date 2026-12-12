@@ -333,3 +333,13 @@ func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+// RevisionCacheIdentity binds a comparison snapshot to the same executable
+// and effective policy as a package scan. Empty disables reuse.
+func RevisionCacheIdentity(cfg Config, plan ExecutionPlan, dir string) string {
+	build := executableDigest(dir)
+	if build == "" {
+		return ""
+	}
+	return newCacheKeyMaterial(cfg, plan, build).digest()
+}

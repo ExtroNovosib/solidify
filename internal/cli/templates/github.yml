@@ -8,13 +8,48 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v7
         with:
           go-version: '1.26.x'
       - run: go install github.com/ExtroNovosib/solidify/cmd/solidlint@v0.6.0
-      - run: solidlint check -format=sarif ./... > solidlint.sarif
+      # Compatibility path for an unreleased generator. This release has no -new-from.
+      - name: Review Go changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && ${#args[@]} == 0 ]]; then
+            git rev-parse --verify --quiet --end-of-options "$BASE_SHA^{commit}" >/dev/null || {
+              echo "Missing pull request base. Fetch full history." >&2
+              exit 2
+            }
+            base="$RUNNER_TEMP/solidlint-base"
+            git worktree add --quiet --detach "$base" "$BASE_SHA"
+            policy=()
+            for f in .solidlint.yml .solidify.yml; do
+              if [[ -f "$f" ]]; then policy=("-config=$PWD/$f"); fi
+            done
+            solidlint check -analysis=types -fail=false "${policy[@]}" -write-baseline="$RUNNER_TEMP/base.json" -baseline-reason="Temporary pull request comparison" "$base/..." >/dev/null
+            args+=("-baseline=$RUNNER_TEMP/base.json" -baseline-stale=ignore)
+          fi
+          if [[ "$FORK" == true ]]; then
+            solidlint check "${args[@]}" ./...
+          else
+            status=0
+            solidlint check "${args[@]}" -format=sarif ./... > "$RUNNER_TEMP/solidlint.sarif" || status=$?
+            if [[ "$status" -gt 1 ]]; then exit "$status"; fi
+            jq -r '.runs[].results[]? | [.ruleId, .locations[0].physicalLocation.artifactLocation.uri, .locations[0].physicalLocation.region.startLine, .message.text] | @tsv' "$RUNNER_TEMP/solidlint.sarif"
+            echo "report=$RUNNER_TEMP/solidlint.sarif" >> "$GITHUB_OUTPUT"
+            exit "$status"
+          fi
+        id: review
       - uses: github/codeql-action/upload-sarif@v4
-        if: ${{ !cancelled() && hashFiles('solidlint.sarif') != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ !cancelled() && steps.review.outputs.report != '' }}
         with:
-          sarif_file: solidlint.sarif
+          sarif_file: ${{ steps.review.outputs.report }}
           category: solidlint

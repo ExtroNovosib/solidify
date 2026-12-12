@@ -1,9 +1,18 @@
 name: solidlint
-description: Check a Go module for SOLID design smells using a verified release
+description: Check a Go module for SOLID design smells using the pinned action source or a verified release
 inputs:
   version:
-    description: Pinned solidlint release tag
-    default: v0.6.0
+    description: Use the action source or download a specific vX.Y.Z release
+    default: source
+  mode:
+    description: 'auto or new compares pull requests with their base and scans pushes in full, full always scans everything'
+    default: auto
+  new-from:
+    description: Optional explicit comparison revision, available in the checkout
+    default: ''
+  annotations:
+    description: Write inline GitHub annotations
+    default: 'true'
   profile:
     description: Override the project's check profile
     default: ''
@@ -33,10 +42,15 @@ runs:
         key: solidlint-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ github.sha }}
         restore-keys: |
           solidlint-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-
-    - name: Verify release and check Go code
+    - name: Prepare solidlint and check Go code
       id: lint
       shell: bash
       env:
+        SOLID_MODE: ${{ inputs.mode }}
+        SOLID_NEW_FROM: ${{ inputs.new-from }}
+        SOLID_ANNOTATIONS: ${{ inputs.annotations }}
+        SOLID_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        SOLID_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         SOLID_VERSION: ${{ inputs.version }}
         SOLID_PROFILE: ${{ inputs.profile }}
         SOLID_BASELINE: ${{ inputs.baseline }}

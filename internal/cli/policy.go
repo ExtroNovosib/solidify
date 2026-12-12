@@ -132,7 +132,7 @@ func executeAnalysis(policy checkPolicy) (analysisResult, error) {
 	if opts.timings {
 		result.timings = &analyzer.Timings{}
 	}
-	packages, warnings, err := analyzer.LoadWorkspaceForRun(opts.paths, opts.includeTests, opts.analysis, policy.plan, policy.config.CacheEnabled, result.timings)
+	packages, warnings, err := opts.session.Load(opts.paths, policy.config, policy.plan, result.timings)
 	if err != nil {
 		return analysisResult{}, err
 	}
