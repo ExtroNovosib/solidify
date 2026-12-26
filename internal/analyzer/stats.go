@@ -182,6 +182,9 @@ func checkCoverageFor(check Check, plan ExecutionPlan, cfg Config, pkgs []*packa
 		coverage.Reason = "no analyzable packages were loaded"
 		return coverage
 	}
+	if check.ID == CheckDIPInterfaceContract {
+		return contractCoverage(pkgs, cfg.ArchitectureContracts)
+	}
 	complete, incomplete := packageTypeCoverage(pkgs)
 	if incomplete == 0 {
 		coverage.Status = "complete"
@@ -239,7 +242,16 @@ func missingArchitectureRequirement(id CheckID, cfg Config) string {
 	hasImplementationPackages := len(cfg.OCPImplementationPackages) > 0
 	//nolint:exhaustive // Only architecture-gated checks need an explicit reason.
 	switch id {
-	case CheckOCPImplementationCoupling, CheckDIPLayerImport, CheckDIPHiddenConstruction, CheckDIPWiringOutsideRoot:
+	case CheckDIPInterfaceContract:
+		if len(cfg.ArchitectureContracts) == 0 {
+			return "architecture.contracts must be configured"
+		}
+	case CheckDIPLayerImport:
+		if len(cfg.ArchitectureLayers) > 0 {
+			return ""
+		}
+		fallthrough
+	case CheckOCPImplementationCoupling, CheckDIPHiddenConstruction, CheckDIPWiringOutsideRoot:
 		if !hasLogicPackages || !hasImplementationPackages {
 			return "architecture.logic_packages and architecture.implementation_packages must both be configured"
 		}
@@ -251,4 +263,24 @@ func missingArchitectureRequirement(id CheckID, cfg Config) string {
 		// The remaining checks do not require architecture package lists.
 	}
 	return ""
+}
+
+func contractCoverage(pkgs []*packageFiles, contracts []ArchitectureContract) CheckCoverageStats {
+	coverage := CheckCoverageStats{Check: CheckDIPInterfaceContract, Status: "complete", Reason: "all configured interface owners were analyzed with complete types"}
+	var missing int
+	for _, c := range contracts {
+		if _, reason := contractOwner(pkgs, c); reason != "" {
+			if missing == 0 {
+				coverage.Reason = fmt.Sprintf("unverified %s.%s: %s", c.Owner, c.Interface, reason)
+			}
+			missing++
+		}
+	}
+	if missing > 0 {
+		coverage.Status = "partial"
+		if missing == len(contracts) {
+			coverage.Status = "unavailable"
+		}
+	}
+	return coverage
 }

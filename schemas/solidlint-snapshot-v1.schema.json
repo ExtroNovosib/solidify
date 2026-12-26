@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-snapshot-v1.schema.json",
+  "title": "solidlint full snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "kind", "review", "sources", "thresholds", "hidden", "index"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "kind": {"const": "snapshot"},
+    "review": {"$ref": "solidlint-agent-v1.schema.json", "properties": {"scope": {"const": "full"}}},
+    "sources": {
+      "type": "object",
+      "propertyNames": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+      "additionalProperties": {"$ref": "solidlint-agent-v1.schema.json#/$defs/hash"}
+    },
+    "thresholds": {
+      "type": "object",
+      "propertyNames": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+      "additionalProperties": {"$ref": "solidlint-agent-v1.schema.json#/$defs/count"}
+    },
+    "baselineDigest": {"$ref": "solidlint-agent-v1.schema.json#/$defs/hash"},
+    "hidden": {"type": "array", "items": {"$ref": "#/$defs/disposition"}},
+    "index": {"$ref": "solidlint-relationships-v1.schema.json"}
+  },
+  "$defs": {
+    "disposition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fingerprint", "id", "file", "severity", "subject", "state", "reason"],
+      "properties": {
+        "fingerprint": {"$ref": "solidlint-agent-v1.schema.json#/$defs/hash"},
+        "id": {"$ref": "solidlint-result-v3.schema.json#/items/properties/id"},
+        "file": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "severity": {"$ref": "solidlint-result-v3.schema.json#/items/properties/severity"},
+        "subject": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "state": {"enum": ["suppressed", "excluded", "baselined", "expired"]},
+        "reason": {"type": "string"}
+      }
+    }
+  }
+}

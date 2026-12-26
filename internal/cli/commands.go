@@ -57,6 +57,7 @@ func checkOnce(options checkOptions, build BuildInfo) int {
 	if code := applyLegacyBaselineOptions(policy, &result); code >= 0 {
 		return code
 	}
+	result.totals.AfterBaseline = len(result.issues)
 	if err := restrictNewFindings(policy, &result); err != nil {
 		return configUsageError(err.Error())
 	}
@@ -95,15 +96,19 @@ func applyLegacyBaselineOptions(policy checkPolicy, result *analysisResult) int 
 	for _, entry := range baselineResult.Expired {
 		result.expired = append(result.expired, entry.Fingerprint)
 	}
+	warn := func(message string) {
+		fmt.Fprintln(os.Stderr, "solidlint:", message)
+		result.warnings = append(result.warnings, message)
+	}
 	if len(baselineResult.Expired) > 0 {
-		fmt.Fprintf(os.Stderr, "solidlint: baseline contains %d expired entry(s); expired entries no longer suppress findings\n", len(baselineResult.Expired))
+		warn(fmt.Sprintf("baseline contains %d expired entry(s); expired entries no longer suppress findings", len(baselineResult.Expired)))
 		if options.baselineExpired == "error" {
 			return 1
 		}
 	}
 	if stale := staleBaseline(accepted, result.issues); len(stale) > 0 {
 		if options.baselineStale != "ignore" {
-			fmt.Fprintf(os.Stderr, "solidlint: baseline contains %d stale fingerprint(s)\n", len(stale))
+			warn(fmt.Sprintf("baseline contains %d stale fingerprint(s)", len(stale)))
 		}
 		if options.baselineStale == "error" {
 			return 1
@@ -281,7 +286,10 @@ func checkGuidanceByID(id analyzer.CheckID, result *guidance) {
 	case analyzer.CheckDIPConcreteDependency:
 		addConfiguration(result, "allow_dependencies", "dip.domain_packages", "dip.data_bag_suffixes")
 	case analyzer.CheckDIPLayerImport:
-		addConfiguration(result, "dip.detail_imports")
+		addConfiguration(result, "dip.detail_imports", "architecture.layers", "architecture.logic_packages", "architecture.implementation_packages", "architecture.composition_roots")
+	case analyzer.CheckDIPInterfaceContract:
+		addConfiguration(result, "architecture.contracts")
+		result.remediation = "Restore the interface at its declared owner and split extra capabilities into a separate role, or review the contract with its consumers."
 	default:
 		// The generic guidance above covers registered checks without a
 		// dedicated threshold or remediation pattern.

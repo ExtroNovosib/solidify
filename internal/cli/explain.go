@@ -18,16 +18,24 @@ type suppressedFinding struct {
 }
 
 func runExplain(args []string, build BuildInfo) int {
+	const usage = "usage: solidlint explain <fingerprint> [flags] [paths]\n       solidlint explain <prefix> -from-report=<file> [-format=text|json]"
 	if len(args) == 0 {
-		return configUsageError("usage: solidlint explain <fingerprint> [flags] [paths]")
+		return configUsageError(usage)
 	}
-	raw, err := hex.DecodeString(args[0])
-	if err != nil || len(raw) != 32 {
-		return configUsageError("expected a 64-digit hexadecimal fingerprint")
+	if args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprintln(os.Stderr, usage)
+		return 0
 	}
 	opts, err := commandOptions("explain", args[1:])
 	if err != nil {
 		return optionExit(err)
+	}
+	if opts.fromReport != "" {
+		return explainAgentReport(args[0], opts)
+	}
+	raw, err := hex.DecodeString(args[0])
+	if err != nil || len(raw) != 32 {
+		return configUsageError("expected a 64-digit hexadecimal fingerprint (use -from-report for a prefix)")
 	}
 	opts.details = true
 	policy, err := resolveCheckPolicy(opts, build)

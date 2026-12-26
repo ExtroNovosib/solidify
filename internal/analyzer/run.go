@@ -131,7 +131,14 @@ func RunWithOptions(pkgs []*packageFiles, cfg Config, plan ExecutionPlan, option
 	all = filterModeUnsupported(all, owners, cfg.AnalysisMode)
 	sortIssues(all)
 	started = time.Now()
-	all = filterSuppressions(all, pkgs, options.OnSuppressed)
+	if options.OnSuppressed != nil {
+		// Resolve a separate pre-suppression copy. Removing a sibling with the
+		// same name must not affect visible fingerprints or lose receiver evidence.
+		before := append([]Issue(nil), all...)
+		assignRunIdentities(before, owners)
+		filterSuppressions(before, pkgs, options.OnSuppressed)
+	}
+	all = filterSuppressions(all, pkgs, nil)
 	if t := options.Timings; t != nil {
 		t.Suppressions += time.Since(started)
 		if cache != nil {
@@ -139,18 +146,7 @@ func RunWithOptions(pkgs []*packageFiles, cfg Config, plan ExecutionPlan, option
 			t.CacheLookup = time.Duration(cache.loadNanos.Load())
 		}
 	}
-	for index := range all {
-		packagePath := "workspace"
-		if pkg := owners[filepath.Clean(all[index].Pos.Filename)]; pkg != nil {
-			packagePath = pkg.pkgPath
-		}
-		all[index].packagePath = packagePath
-		if all[index].Subject == "" || all[index].Identity == "" {
-			all[index].Subject, all[index].Identity = deriveIssueIdentity(all[index], packagePath)
-		}
-	}
-	disambiguateIdentities(all, owners)
-	_ = FinalizeIssues(all, "workspace")
+	assignRunIdentities(all, owners)
 	result := stats.snapshot(pkgs)
 	if fallback != "" {
 		result.Warnings = append(result.Warnings, fallback)
@@ -168,6 +164,21 @@ func RunWithOptions(pkgs []*packageFiles, cfg Config, plan ExecutionPlan, option
 		}
 	}
 	return all, result
+}
+
+func assignRunIdentities(all []Issue, owners map[string]*packageFiles) {
+	for index := range all {
+		packagePath := "workspace"
+		if pkg := owners[filepath.Clean(all[index].Pos.Filename)]; pkg != nil {
+			packagePath = pkg.pkgPath
+		}
+		all[index].packagePath = packagePath
+		if all[index].Subject == "" || all[index].Identity == "" {
+			all[index].Subject, all[index].Identity = deriveIssueIdentity(all[index], packagePath)
+		}
+	}
+	disambiguateIdentities(all, owners)
+	_ = FinalizeIssues(all, "workspace")
 }
 
 // disambiguateIdentities qualifies findings that would otherwise share an

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add compact agent output with severity ordering, coverage summaries and independent row and byte limits.
+- Save a versioned review alongside existing reports and explain a unique fingerprint prefix offline.
+- Ship a dedicated solidlint skill with a v0.7 fallback and a Go evaluation corpus for comparing architectural changes.
+- Group related findings using typed calls, implementations, shared state and dependencies. Include evidence, exceptions and suggested behavior tests in offline explanations.
+- Add `context`, `snapshot`, `verify` and Git `impact` to distinguish a removed warning from a resolved risk, lost coverage or newly hidden debt.
+- Add `policy`, named architecture layers and experimental interface contracts. The stable profile still selects seven checks. The all profile gains `SOLID-D/interface-contract`.
+- Compare Go source patches in private copies with `simulate`. Serve seven local review tools over MCP stdio. Add versioned workflow schemas, migration guidance and measurements.
+
 ## v0.7.0
 
 - Reuse workspace analysis in watch and the new stdio language server. Cache verified base findings for repeated Git comparisons.

@@ -45,9 +45,11 @@ type yamlOCPSection struct {
 }
 
 type yamlArchSection struct {
-	LogicPackages          []string `yaml:"logic_packages"`
-	ImplementationPackages []string `yaml:"implementation_packages"`
-	CompositionRoots       []string `yaml:"composition_roots"`
+	LogicPackages          []string                     `yaml:"logic_packages"`
+	ImplementationPackages []string                     `yaml:"implementation_packages"`
+	CompositionRoots       []string                     `yaml:"composition_roots"`
+	Layers                 map[string]ArchitectureLayer `yaml:"layers"`
+	Contracts              []ArchitectureContract       `yaml:"contracts"`
 }
 
 type yamlDIPSection struct {
@@ -87,7 +89,36 @@ func LoadFileConfig(path string) (FileConfig, error) {
 	return raw.toFileConfig(), nil
 }
 
+// The YAML decoder silently drops null list items when decoding []string.
+// Check the two new policy sections before their decoded values are used.
+func validateArchitectureScalars(node *yaml.Node, seen map[*yaml.Node]bool) error {
+	if node == nil || seen[node] {
+		return nil
+	}
+	seen[node] = true
+	if node.Kind == yaml.ScalarNode && node.Tag != "!!str" && node.Tag != "!!merge" {
+		return fmt.Errorf("expected a non-empty string at line %d, got %q", node.Line, node.Value)
+	}
+	for _, child := range node.Content {
+		if err := validateArchitectureScalars(child, seen); err != nil {
+			return err
+		}
+	}
+	return validateArchitectureScalars(node.Alias, seen)
+}
+
 func (raw yamlFileConfig) validate(path string, doc *yaml.Node) error {
+	if len(doc.Content) > 0 {
+		arch := yamlMapValueNode(doc.Content[0], "architecture")
+		for _, field := range []string{"layers", "contracts"} {
+			if err := validateArchitectureScalars(yamlMapValueNode(arch, field), map[*yaml.Node]bool{}); err != nil {
+				return semanticConfigError(path, doc, []string{"architecture", field}, err.Error(), "")
+			}
+		}
+	}
+	if err := validateArchitecture(raw.Architecture.Layers, raw.Architecture.Contracts); err != nil {
+		return semanticConfigError(path, doc, []string{"architecture"}, err.Error(), "")
+	}
 	return raw.validateSemantic(path, doc)
 }
 
@@ -161,6 +192,8 @@ func (raw yamlFileConfig) toFileConfig() FileConfig {
 		OCPLogicPackages:          append([]string(nil), raw.Architecture.LogicPackages...),
 		OCPImplementationPackages: append([]string(nil), raw.Architecture.ImplementationPackages...),
 		OCPCompositionRoots:       append([]string(nil), raw.Architecture.CompositionRoots...),
+		ArchitectureLayers:        raw.Architecture.Layers,
+		ArchitectureContracts:     raw.Architecture.Contracts,
 		DIPInfraErrorPackages:     append([]string(nil), raw.DIP.InfraErrorPackages...),
 		DIPTransportTypes:         append([]string(nil), raw.DIP.TransportTypes...),
 

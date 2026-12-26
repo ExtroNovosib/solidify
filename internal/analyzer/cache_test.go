@@ -233,12 +233,19 @@ func TestCacheKeyMaterialCoversPolicyFields(t *testing.T) {
 			case reflect.String:
 				value.SetString(value.String() + "-changed")
 			case reflect.Slice:
-				value.Set(reflect.Append(value, reflect.ValueOf("changed").Convert(value.Type().Elem())))
+				if value.Type().Elem().Kind() == reflect.String {
+					value.Set(reflect.Append(value, reflect.ValueOf("changed").Convert(value.Type().Elem())))
+				} else {
+					value.Set(reflect.Append(value, reflect.Zero(value.Type().Elem())))
+				}
+			case reflect.Map:
+				value.Set(reflect.MakeMap(value.Type()))
+				value.SetMapIndex(reflect.ValueOf("changed"), reflect.Zero(value.Type().Elem()))
 			case reflect.Invalid,
 				reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 				reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
 				reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128,
-				reflect.Array, reflect.Chan, reflect.Func, reflect.Interface, reflect.Map,
+				reflect.Array, reflect.Chan, reflect.Func, reflect.Interface,
 				reflect.Pointer, reflect.Struct, reflect.UnsafePointer:
 				t.Fatalf("field %s has unsupported kind %s; extend this test", field.Name, value.Kind())
 			}

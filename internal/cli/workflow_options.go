@@ -10,15 +10,34 @@ import (
 )
 
 type workflowFlags struct {
-	jsonOut, sarifOut, statsOut   string
-	groupBy, changedFrom, newFrom string
-	timings, details, evaluate    bool
-	interval                      time.Duration
-	previous                      string
-	compare                       map[string]int
+	out, before, focus, from, symbol, iface, constructor, pkg string
+	candidates                                                []string
+	agentOut, fromReport                                      string
+	limit, maxBytes                                           int
+	summary                                                   bool
+	jsonOut, sarifOut, statsOut                               string
+	groupBy, changedFrom, newFrom                             string
+	timings, details, evaluate                                bool
+	interval                                                  time.Duration
+	previous                                                  string
+	compare                                                   map[string]int
 }
 
 func (w *workflowFlags) register(fs *flag.FlagSet) {
+	fs.StringVar(&w.out, "out", "", "snapshot output path")
+	fs.StringVar(&w.before, "before", "", "full snapshot for verify or simulate")
+	fs.StringVar(&w.focus, "focus", "", "require resolution of a before fingerprint")
+	fs.StringVar(&w.from, "from", "", "Git revision for impact")
+	fs.StringVar(&w.symbol, "symbol", "", "context for a symbol")
+	fs.StringVar(&w.iface, "interface", "", "context for an interface")
+	fs.StringVar(&w.constructor, "constructor", "", "context for a constructor")
+	fs.StringVar(&w.pkg, "package", "", "context for a package")
+	fs.Func("candidate", "candidate unified diff for simulate (repeatable)", func(name string) error { w.candidates = append(w.candidates, name); return nil })
+	fs.StringVar(&w.agentOut, "agent-out", "", "write the complete filtered review for offline explanation (check or watch)")
+	fs.StringVar(&w.fromReport, "from-report", "", "explain a unique 8–64 digit hex prefix offline (only -format=text|json allowed)")
+	fs.IntVar(&w.limit, "limit", -1, "agent output only: maximum displayed findings (0 for summary, unlimited if omitted)")
+	fs.IntVar(&w.maxBytes, "max-bytes", -1, "agent output only: UTF-8 byte budget including mandatory summary (unlimited if omitted)")
+	fs.BoolVar(&w.summary, "summary", false, "agent output only: show counts and coverage without findings (conflicts with -limit)")
 	fs.StringVar(&w.jsonOut, "json-out", "", "also write canonical findings JSON to a file")
 	fs.StringVar(&w.sarifOut, "sarif-out", "", "also write SARIF to a file")
 	fs.StringVar(&w.statsOut, "stats-out", "", "also write execution statistics JSON to a file")
@@ -90,10 +109,32 @@ func commandOptions(command string, args []string) (checkOptions, error) {
 
 func (o checkOptions) checkCommand(command string) error {
 	check := command == "check" || command == "watch"
+	if err := o.validateReviewCommand(command); err != nil {
+		return err
+	}
+	if o.set["from-report"] {
+		for name := range o.set {
+			if name != "from-report" && name != "format" {
+				return fmt.Errorf("offline explain does not accept -%s", name)
+			}
+		}
+	}
 	switch {
+	case o.set["from-report"] && (command != "explain" || o.fromReport == ""):
+		return errors.New("-from-report requires explain and a report filename")
+	case o.set["from-report"] && o.explicitTargets:
+		return errors.New("offline explain accepts only a fingerprint prefix, -from-report and optional -format=text|json")
+	case o.set["agent-out"] && (!check || o.agentOut == ""):
+		return errors.New("-agent-out requires check or watch and a report filename")
+	case (o.set["limit"] || o.set["max-bytes"] || o.set["summary"]) && o.format != "agent":
+		return errors.New("-limit, -max-bytes and -summary require -format=agent")
+	case o.set["limit"] && o.limit < 0 || o.set["max-bytes"] && o.maxBytes <= 0:
+		return errors.New("-limit must be nonnegative and -max-bytes must be positive")
+	case o.summary && o.set["limit"]:
+		return errors.New("choose only one of -summary or -limit")
 	case !check && (o.jsonOut != "" || o.sarifOut != "" || o.statsOut != "" || o.newFrom != "" || o.groupBy != ""):
 		return errors.New("report outputs, grouping and -new-from require check or watch")
-	case !check && (o.format != "text" && o.format != "json"):
+	case !check && o.format != "text" && o.format != "json" && (o.format != "agent" || !reviewCommand(command)):
 		return fmt.Errorf("%s format must be text or json", command)
 	case !check && command != "stats" && (o.changedFrom != "" || o.timings):
 		return errors.New("-changed-from and -timings require check, watch or stats")

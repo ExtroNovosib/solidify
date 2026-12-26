@@ -28,12 +28,14 @@ func reportCheck(policy checkPolicy, result analysisResult, build BuildInfo) err
 	started := time.Now()
 	defer showTimings(result.timings, started)
 	opts := policy.options
-	for _, path := range []string{opts.jsonOut, opts.sarifOut, opts.statsOut} {
+	for _, path := range []string{opts.jsonOut, opts.sarifOut, opts.statsOut, opts.agentOut} {
 		if path == "" {
 			continue
 		}
 		err := writeReport(path, func(w io.Writer) error {
 			switch path {
+			case opts.agentOut:
+				return writeAgentReport(w, policy, result, build)
 			case opts.jsonOut:
 				data, err := report.EncodeJSON(result.issues)
 				if err != nil {
@@ -61,12 +63,12 @@ func reportCheck(policy checkPolicy, result analysisResult, build BuildInfo) err
 
 func checkReportPaths(policy checkPolicy) error {
 	opts := policy.options
-	if opts.jsonOut == "" && opts.statsOut == "" && opts.sarifOut == "" {
+	if opts.jsonOut == "" && opts.statsOut == "" && opts.sarifOut == "" && opts.agentOut == "" {
 		return nil
 	}
 	seen := map[string]bool{}
 	inputs := []string{policy.configFile, opts.baselinePath, opts.writeBaselinePath}
-	for index, p := range append(inputs, opts.jsonOut, opts.sarifOut, opts.statsOut) {
+	for index, p := range append(inputs, opts.jsonOut, opts.sarifOut, opts.statsOut, opts.agentOut) {
 		if p == "" {
 			continue
 		}

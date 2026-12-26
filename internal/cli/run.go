@@ -29,6 +29,12 @@ func Run(args []string, build BuildInfo) int {
 		return runCheckCommand(args, build)
 	}
 	switch args[0] {
+	case "snapshot", "verify", "context", "impact", "simulate":
+		return runReviewCommand(args[0], args[1:], build)
+	case "policy":
+		return runPolicy(args[1:], build)
+	case "mcp":
+		return runMCP(args[1:], build)
 	case "check":
 		return runCheckCommand(args[1:], build)
 	case "init":
@@ -63,6 +69,13 @@ func runTopLevelHelp() int {
 	_, _ = fmt.Fprintln(os.Stderr, "\nUsage: solidlint [check] [flags] <path> [<path> ...]")
 	_, _ = fmt.Fprintln(os.Stderr, "       solidlint <command> [arguments]")
 	_, _ = fmt.Fprintln(os.Stderr, "\nCommands:")
+	_, _ = fmt.Fprintln(os.Stderr, `  context    inspect package or symbol relationships
+  policy     show architecture rules and scope
+  snapshot   save full analysis with -out=<file>
+  verify     compare against -before=<snapshot> [-focus=<fingerprint>]
+  impact     review new paths and findings with -from=<revision>
+  simulate   compare -candidate=<diff> options against -before=<snapshot>
+  mcp        serve local review tools over stdio`)
 	_, _ = fmt.Fprintln(os.Stderr, "  check      analyze one or more packages; this is also the default command")
 	_, _ = fmt.Fprintln(os.Stderr, "  init       generate configuration or CI templates, or use --guided")
 	_, _ = fmt.Fprintln(os.Stderr, "  doctor     diagnose Go, configuration, types and plugin coverage")
@@ -78,6 +91,8 @@ func runTopLevelHelp() int {
 	_, _ = fmt.Fprintln(os.Stderr, "  help       show this command overview")
 	_, _ = fmt.Fprintln(os.Stderr, "\nExamples:")
 	_, _ = fmt.Fprintln(os.Stderr, "  solidlint check ./...")
+	_, _ = fmt.Fprintln(os.Stderr, "  solidlint check -format=agent -agent-out=review.json ./...")
+	_, _ = fmt.Fprintln(os.Stderr, "  solidlint explain <prefix> -from-report=review.json")
 	_, _ = fmt.Fprintln(os.Stderr, "  solidlint checks explain SOLID-I/fat-interface -format=json")
 	_, _ = fmt.Fprintln(os.Stderr, "  solidlint stats -format=json ./...")
 	_, _ = fmt.Fprintln(os.Stderr, "\nRun `solidlint check --help` for analyzer flags.")

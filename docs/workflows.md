@@ -98,6 +98,168 @@ time. These counters do not change the default stats JSON. In cache diagnostics
 `source_reads` counts additional file reads by the cache, excluding reads by
 the Go loader.
 
+## Review with a coding agent
+
+The [solidlint skill](../skills/solidlint/SKILL.md) covers planning, edits,
+Git review and final verification, including a [v0.7 fallback](../skills/solidlint/references/review.md#v07-fallback).
+The [general Go skill](../skill/SKILL.md) covers architectural decisions.
+For this checkout, save the evidence outside the working tree.
+
+```sh
+reports=$(mktemp -d)
+solidlint check -format=agent -new-from=HEAD -limit=5 -max-bytes=4096 \
+  -agent-out="$reports/review.json" ./...
+solidlint explain <prefix> -from-report="$reports/review.json" -format=json
+```
+
+Run the explanation with a reference from the first command. Check exit status
+and stderr before opening a file. Exit 1 can leave a complete review. Exit 2
+can leave a previous file in place. The saved report includes the full list
+after suppressions, exclusions, baseline and Git filtering. `-agent-out` works
+with any check or watch format, alongside JSON, SARIF and stats. Use distinct
+destinations. Watch replaces the file on each successful scan, so preserve the
+matching version if you plan to use a reference later.
+
+| Display option | Behavior |
+|---|---|
+| `-format=agent` | Shows the requested mode, scope, coverage gaps and totals. Rows are ordered by severity, portable location, check ID and fingerprint. |
+| `-limit=N` | Displays at most N complete findings, including zero. The default shows all. |
+| `-summary` | Omits all rows. Use without `-limit`. |
+| `-max-bytes=N` | Limits UTF-8 stdout including newlines. The default has no cap. A budget below the mandatory summary returns exit 2 with the minimum size. |
+
+Display controls require the agent format. Grouping and expanded text use
+other formats. `visible` counts all eligible findings before display limits,
+`omitted` counts rows withheld from stdout, and `at-or-above` counts all
+eligible findings at or above the failure threshold. `fail=false` keeps
+these counts in a report-only run. `new-from` also shows how many current
+findings survived the comparison and how many matched existing fingerprints.
+It cannot establish how many issues were fixed. `full-fallback` means the
+requested changed-package analysis ran over the full scope. Inspect warnings
+and the per-check coverage in the report before drawing conclusions.
+
+With a saved review, each reference is a unique prefix of at least eight
+hex digits across the entire filtered report. Offline explanation accepts
+8–64 digits and only the report and optional text/JSON format. It reads no
+Go files, Git state or policy. It uses saved guidance, metrics, related
+locations and any extraction candidates. Without a saved review, use the
+full fingerprint and original scan options for a live explanation.
+
+The [agent review schema](../schemas/solidlint-agent-v1.schema.json) is
+versioned separately from findings. It includes coverage before baseline and
+Git filtering, stage totals, package-to-module ownership, the build and
+policy digests and the filtered findings. In multi-module workspaces the
+agent view qualifies locations with the owning module path. Fingerprints
+still match the canonical JSON from the same scan. Keep the same target
+order across runs because v4 uses the analysis root for identity. The report supports
+explanation only. It cannot replace a baseline or prove behavioral correctness.
+It omits raw source lines but messages, paths and diagnostics can contain
+project information. Keep these files private and review them before sharing.
+
+## Verify a refactor
+
+Start at a module root. The following example uses the Repository fixture
+in a private copy. Substitute your own target and symbol when using it in a
+project. Run each command separately and keep the exit code and stderr.
+
+```sh
+reports=$(mktemp -d)
+solidlint context -interface=Repository ./...
+solidlint policy -format=agent ./...
+solidlint snapshot -out="$reports/before.json" ./...
+# Edit files, then compare both the starting tree and the Git commit.
+solidlint verify -before="$reports/before.json" -format=json ./...
+solidlint impact -from=HEAD ./...
+go test ./...
+solidlint check ./...
+```
+
+**Look up a boundary.** Use `context ./internal/orders` for one subtree.
+To find callers outside that directory, scan `./...` and select one of
+`-package`, `-symbol`, `-interface` or `-constructor`. If a name is ambiguous,
+select a qualified name from the candidates. Use `-format=json` for
+declarations, method sets, observed uses, construction sites, clusters,
+related risks, configured policy and coverage. Package names refer to Go
+import paths. External callers and runtime reachability remain unknown.
+[Architecture policy](architecture.md) explains what is configured and
+which owners could be verified.
+
+**Inspect a finding.** An agent report can group related fingerprints across
+locations. A finding can belong to several groups. For example, a consumer
+may use only `Save` while a read-only implementation stubs both `Save` and
+`Delete`. A smaller interface still accepts that implementation. The saved
+explanation includes signatures, sites, constraints, exceptions and proposed
+tests. Validate the actual writer and the value passed to it before changing
+a public API. The index is rebuilt on cache hits and only requested by
+these workflows, agent display or a saved agent review.
+
+**Compare the same inputs.** `snapshot` records a full selection, including
+uncommitted sources, coverage, active policy, build identity, source digests,
+suppression reasons and baseline dispositions. Successful capture returns
+0 even with findings. Invalid flags, analysis errors and write failures
+return 2. Use a private destination and preserve the original. Ordinary
+reviews, display filters, partial Git modes and baseline-writing options
+cannot be used for capture. Source digests cover loaded Go files and module
+manifests. Omitted Go files in those package directories are marked separately so adding a build tag cannot masquerade as deleting a file. The snapshot does not capture arbitrary runtime data.
+
+Use the same executable, Go environment, target order, build tags, test
+selection, policy and baseline for `verify`. Add `-focus=<fingerprint>`
+using a full key or unique prefix from the snapshot to require resolution
+of one specific finding. New blocking findings anywhere in the selected
+scope still count. The comparison reports changes, unchanged count,
+remaining related groups, coverage, reasons and observed API and dependency
+changes. Signature and method summaries are advisory and cannot establish
+source or binary compatibility.
+
+| Verdict | Exit | Interpretation |
+|---|---|---|
+| `PASS` | 0 | Comparable scan with no blocking addition or unresolved targeted risk. Earlier unrelated findings can remain. |
+| `REVIEW_REQUIRED` | 1 | Inspect related risks, hidden findings, possible moves, configuration changes or incomplete coverage. |
+| `REGRESSION` | 1 | A new finding reaches the failure threshold. Check any accompanying review reasons too. |
+| Input or execution error | 2 | Correct the failure before using a result. |
+
+`impact` applies today's policy to both the Git revision and the current
+files, including untracked Go files. It bypasses the fingerprint-only base
+cache and uses the same verdicts as `verify`. It can find an added caller
+passing a concrete stub to a consumer when `-new-from` correctly reports
+zero new fingerprints. Paths follow one resolved call and one parameter
+use. Forwarded interfaces, reassignment, indirect calls and missing types
+can limit the result. The implementation search stops at 250,000 candidate
+pairs and reports that limit. Inspect the limitations and coverage alongside
+the verdict. Static comparisons always leave behavior untested.
+
+### Compare alternatives before editing
+
+Prepare independent unified diffs against the exact captured working tree.
+Run from a self-contained module using a trusted Go toolchain and environment.
+
+```sh
+solidlint simulate -before="$reports/before.json" \
+  -candidate=split.patch -candidate=inject.patch -format=json ./...
+```
+
+Each candidate gets a separate private copy with local edits. Simulation
+accepts creation, modification or deletion of regular Go sources in
+newline-terminated unified diffs up to 16 MiB each. Renames, permission
+changes, symlinks, external or missing replacements, active Go workspaces
+and external package drivers are unsupported. It never runs project tests,
+hooks, generated commands or scripts. Standard Go package loading may
+use the Go build and module caches. A stale snapshot stops the comparison.
+A patch touching a source outside the selected packages or a disabled test file requires review, even if the rest of the patch passes. Inspect every candidate's error or verdict. Exit 2 takes precedence for
+errors, then 1 for review or regression, then 0 if all pass. Run separate
+behavior tests on the chosen implementation.
+
+### Upgrade an agent integration
+
+Check `solidlint help` for commands and `solidlint check -h` for flags.
+Use the [older workflow](../skills/solidlint/references/review.md#v07-fallback)
+on v0.7. Existing v0.8 review files without groups still support offline
+lookup. Upgrade strict readers to the [bundled schemas](../schemas/README.md)
+before consuming new reports. Recreate snapshots after changing builds.
+The stable profile, JSON v3, fingerprint v4, SARIF and baseline v5 remain
+compatible. The all profile includes one additional experimental check.
+For long-running clients use [MCP over stdio](mcp.md). See the
+[workflow evaluation](evaluations/agent-v1.md) for measured tradeoffs.
+
 ## Review a change
 
 ```sh

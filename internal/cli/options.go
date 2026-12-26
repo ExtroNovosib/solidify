@@ -19,7 +19,9 @@ var legacyThresholdFlags = []string{
 }
 
 type checkOptions struct {
+	relationships, capture bool
 	workflowFlags
+	explicitTargets                                bool
 	session                                        *analyzer.WorkspaceSession
 	rules, profile, enabledChecks                  string
 	format, analysis                               string
@@ -45,7 +47,7 @@ func parseCheckOptions(args []string) (checkOptions, error) {
 	fs.StringVar(&options.rules, "rules", "S,O,L,I,D", "comma-separated list of rules to run (S,O,L,I,D)")
 	fs.StringVar(&options.profile, "profile", string(analyzer.ProfileStable), "check profile: stable|all|calibration")
 	fs.StringVar(&options.enabledChecks, "enable-checks", "", "comma-separated concrete check IDs to enable")
-	fs.StringVar(&options.format, "format", "text", "output format: text|json|sarif|github|markdown")
+	fs.StringVar(&options.format, "format", "text", "output format: text|json|sarif|github|markdown|agent")
 	fs.StringVar(&options.analysis, "analysis", "auto", "analysis mode: auto|syntax|types")
 	fs.BoolVar(&options.showVersion, "version", false, "print version and exit")
 	fs.BoolVar(&options.includeTests, "tests", false, "also lint _test.go files")
@@ -85,6 +87,7 @@ func parseCheckOptions(args []string) (checkOptions, error) {
 	options.set = map[string]bool{}
 	fs.Visit(func(item *flag.Flag) { options.set[item.Name] = true })
 	options.paths = fs.Args()
+	options.explicitTargets = len(options.paths) > 0
 	if len(options.paths) == 0 {
 		options.paths = []string{"."}
 	}
@@ -127,8 +130,10 @@ func (options checkOptions) thresholdFlagConflict() error {
 }
 
 func (options checkOptions) validate() error {
-	if options.format != "text" && options.format != "json" && options.format != "sarif" && options.format != "github" && options.format != "markdown" {
-		return fmt.Errorf("unknown format %q (expected text, json, sarif, github, or markdown)", options.format)
+	switch options.format {
+	case "text", "json", "sarif", "github", "markdown", "agent":
+	default:
+		return fmt.Errorf("unknown format %q (expected text, json, sarif, github, markdown, or agent)", options.format)
 	}
 	if options.analysis != "auto" && options.analysis != "syntax" && options.analysis != "types" {
 		return fmt.Errorf("unknown analysis mode %q (expected auto, syntax, or types)", options.analysis)

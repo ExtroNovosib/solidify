@@ -6,7 +6,7 @@
 solidlint requires Go 1.26. The default `stable` profile runs exactly seven
 corpus-backed checks: `SOLID-S/large-type`, `SOLID-S/data-clump`,
 `SOLID-O/type-dispatch`, the three stable `SOLID-I/*` checks, and
-`SOLID-D/concrete-dependency`. Use `-profile=all` for all 33 checks or
+`SOLID-D/concrete-dependency`. Use `-profile=all` for all 34 checks or
 `-enable-checks=SOLID-S/complex-function,...` for granular experimental opt-in.
 Use `-profile=calibration` for the dedicated high-precision ISP lane
 (`SOLID-I/consumer-role` and `SOLID-I/unused-dependency`); see
@@ -105,7 +105,8 @@ logic packages, and transport types in logic signatures.
 | Check ID | What it flags |
 |----------|---------------|
 | `SOLID-D/concrete-dependency` | Struct field or `New*` constructor depends on a concrete `*Type` instead of an interface (works without architecture config) |
-| `SOLID-D/layer-import` | Logic package imports an implementation package or built-in detail import (`database/sql`, `net/http`, …) |
+| `SOLID-D/layer-import` | A package imports a forbidden layer or dependency, including configured logic package restrictions |
+| `SOLID-D/interface-contract` | An interface changes owner or adds a method outside the configured allowlist |
 | `SOLID-D/hidden-construction` | `New*` / `Provide*` factory constructs an implementation type into a returned struct field instead of receiving it via a parameter |
 | `SOLID-D/wiring-outside-root` | Implementation constructor called outside a configured composition root (suppressed when already reported as hidden construction) |
 | `SOLID-D/infra-error-leak` | Logic package compares against infrastructure sentinels such as `sql.ErrNoRows` |
@@ -162,9 +163,43 @@ against a separate scan of the named revision. Use one Git mode at a time.
 `init` protects existing files and also supports `gitlab`, `pre-commit`, `make`
 and `golangci` targets.
 
+### Coding agents
+
+Use the [solidlint skill](skills/solidlint/SKILL.md) for CLI reviews and the
+[Go SOLID skill](skill/SKILL.md) for design guidance. To install either,
+copy its directory, including any references, into your agent's skill directory.
+Check `solidlint check -h` for `-agent-out` if you use a pinned binary.
+
+```sh
+solidlint check -format=agent -agent-out=review.json -limit=5 -max-bytes=4096 ./...
+solidlint explain <prefix> -from-report=review.json
+```
+
+Replace `<prefix>` with a displayed reference. The second command reads only
+the [saved review](docs/workflows.md#review-with-a-coding-agent). Display
+limits leave the full filtered report and the check's failure threshold intact.
+
+For a refactor, capture the working tree before changing it. Compare against
+that snapshot and check the Git diff for new callers of existing risks.
+
+```sh
+reports=$(mktemp -d)
+solidlint snapshot -out="$reports/before.json" ./...
+# Edit the implementation and its tests.
+solidlint verify -before="$reports/before.json" ./...
+solidlint impact -from=HEAD ./...
+go test ./...
+```
+
+See [refactoring workflows](docs/workflows.md#verify-a-refactor) for
+`context`, `policy`, grouped evidence, verdicts and `simulate`. For persistent
+clients, [solidlint mcp](docs/mcp.md) exposes seven read-only tools over stdio.
+The [evaluation](docs/evaluations/agent-v1.md) covers the cases where warning
+counts alone missed unsafe behavior.
+
 ## Output
 
-Choose `-format=text`, `json`, `sarif`, `github` or `markdown`. Use
+Choose `-format=text`, `json`, `sarif`, `github`, `markdown` or `agent`. Use
 `-group-by=package` with text or Markdown and `-details` for expanded text.
 `solidlint explain <fingerprint>` shows the evidence for one finding. You
 can write JSON, SARIF and stats files from the same scan. A finding
@@ -415,6 +450,8 @@ registered check—without requiring timing-log parsing. `-print-config` prints
 resolved machine-readable policy without loading or analyzing packages;
 `config schema` emits the strict config schema.
 
+Use `solidlint policy -format=agent ./...` to inspect [architecture policy](docs/architecture.md), including named layers, interface ownership and allowed methods.
+
 Architecture package lists are intentionally opt-in. Composition roots are
 excluded from implementation-coupling and DIP layer/wiring/leak findings
 because wiring concrete implementations is their responsibility. When
@@ -565,7 +602,7 @@ linters:
 Run `solidlint doctor -profile=all` to inspect plugin coverage from the
 current registry. Six of seven stable checks run in the plugins.
 `SOLID-O/type-dispatch` requires the standalone CLI. Every OCP check,
-`SOLID-L/nil-embedded-interface`, and the other five DIP checks remain CLI-only
+`SOLID-L/nil-embedded-interface`, and the other six DIP checks remain CLI-only
 program correlations. Plugins do not load baselines or CLI architecture
 configuration, and they always use the default naming conventions
 (`srp.orchestrator_suffixes`, `isp.wiring_aggregate_suffixes`, and the `dip`

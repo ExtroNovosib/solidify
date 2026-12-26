@@ -1,0 +1,71 @@
+# Review examples
+
+Run from the module root. Keep reports private and outside the checkout. Run commands separately so a finding exit does not prevent investigation. Record each exit immediately and retain stderr.
+
+## Agent reports
+
+Start with a planning summary. Substitute your actual package for the edit loop. A file target loads its package and directory targets recurse.
+
+```sh
+reports=$(mktemp -d)
+solidlint check -format=agent -agent-out="$reports/plan.json" -summary -fail=false ./...
+solidlint check -format=agent -agent-out="$reports/edit.json" -limit=3 ./path/to/package
+```
+
+Choose **one** Git mode. Replace HEAD with the intended base commit for branch review. Both include staged and unstaged work.
+
+* To identify new findings, compare full scans under current policy. An incomplete base is an error.
+
+```sh
+solidlint check -format=agent -agent-out="$reports/review.json" -limit=5 -max-bytes=4096 -new-from=HEAD ./...
+```
+
+* For faster feedback, check changed packages and transitive importers. Program checks still cover the requested workspace. Existing findings can appear. Check stderr for fallback to a full scan.
+
+```sh
+solidlint check -format=agent -agent-out="$reports/affected.json" -limit=5 -changed-from=HEAD ./...
+```
+
+Set `ref` to a displayed hexadecimal reference from the chosen scan and use its matching file. Summary and display limits leave the saved results intact. If a prefix is ambiguous, use more digits from that report's full fingerprint (8–64 digits total). Offline lookup needs no checkout, paths or scan flags.
+
+```sh
+solidlint explain "$ref" -from-report="$reports/review.json"
+```
+
+For a before/after comparison, repeat the same scan with a fresh output path. Compare full fingerprints, never report-local prefixes. For a full gate without Git or package narrowing, use the repository's required command. A basic default is `solidlint check ./...`.
+
+## Architecture review
+
+Use the subcommands listed in `solidlint help`. Set `reports` as above and replace Repository with the actual name. Inspect the candidates for ambiguous names. Read the sites and check that the concrete implementation supports the required methods.
+
+```sh
+solidlint context -interface=Repository -format=json ./...
+solidlint policy -format=agent ./...
+solidlint impact -from=HEAD ./...
+solidlint snapshot -out="$reports/before.json" ./...
+```
+
+For alternative Go-only diffs against that starting state, run simulation **before editing** in a self-contained module. Each patch is independent. After the actual edit, verify the same selection. Use an optional `-focus` with a fingerprint from the snapshot to require resolution while still checking the whole scope.
+
+```sh
+solidlint simulate -before="$reports/before.json" -candidate=split.patch -candidate=inject.patch ./...
+solidlint verify -before="$reports/before.json" ./...
+go test ./...
+```
+
+Snapshot exit 0 means capture succeeded. Verification and impact return 0 for PASS, 1 for REGRESSION or REVIEW_REQUIRED, 2 for errors. Inspect the reasons and remaining groups. A PASS only describes the static comparison. Run the normal full gate too.
+
+## v0.7 fallback
+
+Use ordinary JSON and a live explanation. This example uses jq to preview five results and select the first if present. Inspect the JSON array directly if jq is unavailable. Stop on a check error.
+
+```sh
+reports=$(mktemp -d)
+solidlint check -format=json -fail=false ./... > "$reports/review.json"
+echo "check exit $?"
+jq '{total:length, sample:.[0:5] | map({id,file,line,severity,fingerprint})}' "$reports/review.json"
+fp=$(jq -r '.[0].fingerprint // empty' "$reports/review.json")
+if [ -n "$fp" ]; then solidlint explain "$fp" ./...; fi
+```
+
+For Git review, add the chosen Git flag to the check. Live explanation reruns analysis. Use the same sources, policy, environment and targets. Ordinary JSON cannot supply offline lookup or establish complete coverage. Preserve warnings and run the full gate separately.

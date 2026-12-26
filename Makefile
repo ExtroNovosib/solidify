@@ -152,6 +152,7 @@ sarif-check:
 
 schema-check:
 	$(GO) test ./internal/config ./internal/report ./internal/baseline -run 'Test.*(Schema|JSON)' -count=1
+	$(GO) test ./internal/cli -run 'Test(Workflow|ArchitecturePolicy)OutputSchema' -count=1
 
 release-consumer-smoke:
 	@test -n "$(SOLIDLINT_VERSION)" || (echo "SOLIDLINT_VERSION is required (for example, v0.1.0)" >&2; exit 2)

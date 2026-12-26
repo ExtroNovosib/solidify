@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-verification-v1.schema.json",
+  "title": "solidlint verification and impact comparison",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "verdict",
+    "reasons",
+    "behavior",
+    "changes",
+    "unchanged",
+    "risks",
+    "remaining",
+    "limitations",
+    "coverage",
+    "addedAPI",
+    "removedAPI",
+    "addedDependencies",
+    "removedDependencies"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "verdict": {"enum": ["PASS", "REVIEW_REQUIRED", "REGRESSION"]},
+    "reasons": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+    "behavior": {"const": "untested"},
+    "changes": {"type": "array", "items": {"$ref": "#/$defs/change"}},
+    "unchanged": {"$ref": "solidlint-agent-v1.schema.json#/$defs/count"},
+    "risks": {"$ref": "solidlint-relationships-v1.schema.json#/$defs/risks"},
+    "remaining": {"$ref": "solidlint-agent-v1.schema.json#/$defs/findingGroups"},
+    "limitations": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+    "coverage": {"$ref": "solidlint-agent-v1.schema.json#/$defs/stats"},
+    "addedAPI": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+    "removedAPI": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+    "addedDependencies": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+    "removedDependencies": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"}
+  },
+  "$defs": {
+    "change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fingerprint", "id", "file", "severity", "state", "line"],
+      "properties": {
+        "fingerprint": {"$ref": "solidlint-agent-v1.schema.json#/$defs/hash"},
+        "id": {"$ref": "solidlint-result-v3.schema.json#/items/properties/id"},
+        "file": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "severity": {"$ref": "solidlint-result-v3.schema.json#/items/properties/severity"},
+        "state": {"enum": ["suppressed", "excluded", "baselined", "expired", "absent", "introduced", "possibly-moved"]},
+        "line": {"$ref": "solidlint-agent-v1.schema.json#/$defs/count"},
+        "reason": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"}
+      }
+    }
+  }
+}

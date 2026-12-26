@@ -47,12 +47,8 @@ func baseCache(rev revision, p checkPolicy) revisionCache {
 	if cacheID == "" {
 		return revisionCache{}
 	}
-	// Include effective toolchain defaults (also when set by go env -w).
-	cmd := exec.CommandContext(context.Background(), "go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOEXPERIMENT", "GOROOT", "GOFLAGS", "GOWORK", "GOTOOLCHAIN", "CGO_ENABLED", "GO111MODULE", "GOMODCACHE")
-	cmd.Dir = rev.root
-	env, err := cmd.Output()
-	var settings map[string]string
-	if err != nil || json.Unmarshal(env, &settings) != nil || settings["GOFLAGS"] != "" || settings["GO111MODULE"] == "off" || (settings["GOWORK"] != "" && settings["GOWORK"] != "off") {
+	settings, err := goBuildSettings(rev.root)
+	if err != nil || settings["GOFLAGS"] != "" || settings["GO111MODULE"] == "off" || (settings["GOWORK"] != "" && settings["GOWORK"] != "off") {
 		return revisionCache{}
 	}
 	paths := make([]string, len(p.options.paths))
@@ -69,6 +65,19 @@ func baseCache(rev revision, p checkPolicy) revisionCache {
 	}
 	key := fmt.Sprintf("%x", sha256.Sum256(inputs))
 	return revisionCache{filepath.Join(dir, "revisions", key+".json"), key}
+}
+
+// Include effective toolchain defaults (also when set by go env -w).
+func goBuildSettings(dir string) (map[string]string, error) {
+	cmd := exec.CommandContext(context.Background(), "go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOEXPERIMENT", "GOROOT", "GOFLAGS", "GOWORK", "GOTOOLCHAIN", "CGO_ENABLED", "GO111MODULE", "GOMODCACHE")
+	cmd.Dir = dir
+	env, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var settings map[string]string
+	err = json.Unmarshal(env, &settings)
+	return settings, err
 }
 
 // Trees with mutable external build inputs must be analyzed every time.

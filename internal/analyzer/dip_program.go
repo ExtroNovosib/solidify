@@ -35,6 +35,12 @@ func CheckDIPProgram(pkgs []*packageFiles, cfg Config) []Issue {
 	if checkEnabled(cfg, CheckDIPLayerImport) {
 		issues = append(issues, emitDIPLayerImport(pkgs, cfg)...)
 	}
+	if checkEnabled(cfg, CheckDIPInterfaceContract) {
+		for _, contract := range cfg.ArchitectureContracts {
+			_, findings := inspectContract(pkgs, contract)
+			issues = append(issues, findings...)
+		}
+	}
 	var hidden []Issue
 	hiddenSites := map[string]bool{}
 	if checkEnabled(cfg, CheckDIPHiddenConstruction) || checkEnabled(cfg, CheckDIPWiringOutsideRoot) {
@@ -74,20 +80,34 @@ func dipTransportTypes(cfg Config) []string {
 }
 
 func emitDIPLayerImport(pkgs []*packageFiles, cfg Config) []Issue {
-	if !dipArchitectureEnabled(cfg) {
+	if !dipArchitectureEnabled(cfg) && len(cfg.ArchitectureLayers) == 0 {
 		return nil
 	}
 	var issues []Issue
 	for _, pkg := range pkgs {
-		if pkg.pkgPath == "" || !matchesAnyPackagePattern(pkg.pkgPath, cfg.OCPLogicPackages) {
+		if pkg.pkgPath == "" {
 			continue
 		}
 		if matchesAnyPackagePattern(pkg.pkgPath, cfg.OCPCompositionRoots) {
 			continue
 		}
-		for _, imported := range pkg.imports {
-			if !dipForbiddenLogicImport(imported, cfg) || (imported == "net/http" && httpImportIsDataOnly(pkg)) {
+		logic := dipArchitectureEnabled(cfg) && matchesAnyPackagePattern(pkg.pkgPath, cfg.OCPLogicPackages)
+		layerName := layerForPackage(pkg.pkgPath, cfg.ArchitectureLayers)
+		if !logic && layerName == "" {
+			continue
+		}
+		imports := pkg.imports
+		if layerName != "" && len(imports) == 0 {
+			imports = importsFromSyntax(pkg.files)
+		}
+		for _, imported := range imports {
+			legacy := logic && dipForbiddenLogicImport(imported, cfg) && (imported != "net/http" || !httpImportIsDataOnly(pkg))
+			if !legacy && !layerForbidsImport(cfg.ArchitectureLayers, layerName, imported) {
 				continue
+			}
+			message := fmt.Sprintf("layer %q forbids package %s from importing %q", layerName, pkg.pkgPath, imported)
+			if legacy {
+				message = fmt.Sprintf("logic package %s must not import implementation detail %q; depend on a boundary abstraction and wire %q at the composition root", pkg.pkgPath, imported, imported)
 			}
 			locations := importRelatedLocations(pkg, []string{imported})
 			start, end := importSpecSpan(pkg, imported)
@@ -95,10 +115,7 @@ func emitDIPLayerImport(pkgs []*packageFiles, cfg Config) []Issue {
 				Rule:     RuleDIP,
 				Check:    CheckDIPLayerImport,
 				Severity: SeverityWarning,
-				Message: fmt.Sprintf(
-					"logic package %s must not import implementation detail %q; depend on a boundary abstraction and wire %q at the composition root",
-					pkg.pkgPath, imported, imported,
-				),
+				Message:  message,
 				Evidence: fmt.Sprintf("layer-import:from=%s;to=%s", pkg.pkgPath, imported),
 				Related:  locations,
 			}))

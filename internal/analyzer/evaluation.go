@@ -86,7 +86,7 @@ func EvaluationMetrics(issue Issue, thresholds map[string]int) []Metric {
 		// All available measurements are already structured.
 	case CheckSRPFlagArgument, CheckSRPTransportWorkflow, CheckISPUnusedDependency, CheckISPStubImplementation,
 		CheckISPConstructorRole, CheckOCPRuntimeExhaustiveness, CheckLSPDiscardedRead, CheckLSPNoopDeadline,
-		CheckLSPNonExactEOF, CheckLSPNilEmbeddedInterface, CheckDIPConcreteDependency, CheckDIPLayerImport,
+		CheckLSPNonExactEOF, CheckLSPNilEmbeddedInterface, CheckDIPConcreteDependency, CheckDIPLayerImport, CheckDIPInterfaceContract,
 		CheckDIPWiringOutsideRoot, CheckDIPHiddenConstruction, CheckDIPInfraErrorLeak, CheckDIPTransportLeak:
 		// No configurable quantity recorded in the evidence.
 	}

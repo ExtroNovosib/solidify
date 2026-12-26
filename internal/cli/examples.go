@@ -142,6 +142,11 @@ var checkExamples = map[analyzer.CheckID]checkExample{
 		after:     "package billing; type Ledger interface { Record(Charge) error }; func Charge(ledger Ledger, c Charge) error { return ledger.Record(c) }",
 		exception: "A logic package that owns its persistence by design can drop the import from dip.detail_imports or leave architecture.logic_packages.",
 	},
+	analyzer.CheckDIPInterfaceContract: {
+		before:    "type Reader interface { Read(); Delete() } // only Read is allowed",
+		after:     "type Reader interface { Read() }; type Deleter interface { Delete() }",
+		exception: "A reviewed change to the owner or method allowlist can accompany a deliberate API migration.",
+	},
 	analyzer.CheckDIPWiringOutsideRoot: {
 		before:    "package handlers; func Routes() http.Handler { svc := billing.NewService(postgres.NewStore(dsn)); return api.New(svc) }",
 		after:     "package main; func main() { svc := billing.NewService(postgres.NewStore(dsn)); _ = http.ListenAndServe(addr, api.New(svc)) }",

@@ -26,6 +26,9 @@ func run(t *testing.T, args []string) int {
 func isolateCache(t *testing.T, args []string) []string {
 	t.Helper()
 	for _, arg := range args {
+		if len(args) > 0 && args[0] == "explain" && strings.HasPrefix(strings.TrimLeft(arg, "-"), "from-report") {
+			return args // Offline lookup accepts no scan options and opens no cache.
+		}
 		if strings.HasPrefix(arg, "-cache") || strings.HasPrefix(arg, "--cache") {
 			return args
 		}
@@ -33,11 +36,11 @@ func isolateCache(t *testing.T, args []string) []string {
 	insertAt := 0
 	if len(args) > 0 {
 		switch args[0] {
-		case "check", "stats", "watch", "doctor", "evaluate", "tune":
+		case "check", "stats", "watch", "doctor", "evaluate", "tune", "snapshot", "impact", "context", "policy", "verify", "simulate":
 			insertAt = 1
 		case "baseline", "explain":
 			insertAt = min(2, len(args))
-		case "init", "lsp", "checks", "config", "help", "-h", "--help", "-help":
+		case "init", "lsp", "checks", "config", "mcp", "help", "-h", "--help", "-help":
 			return args
 		}
 	}

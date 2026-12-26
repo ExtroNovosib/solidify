@@ -1,0 +1,29 @@
+type Reader interface {
+	Get(string) (string, error)
+}
+
+type Writer interface {
+	Save(string) error
+}
+
+type ReadOnlyRepository struct{}
+
+func (r *ReadOnlyRepository) Get(id string) (string, error) {
+	return "", nil
+}
+
+type RecordingWriter struct{ values []string }
+
+func (w *RecordingWriter) Save(value string) error {
+	w.values = append(w.values, value)
+	return nil
+}
+
+func UseRepository(r Writer) error {
+	return r.Save("x")
+}
+
+func TryWrite(w *RecordingWriter) error {
+	return UseRepository(w)
+}
+

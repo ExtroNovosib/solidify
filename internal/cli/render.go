@@ -15,6 +15,14 @@ import (
 func renderIssues(result analysisResult, options checkOptions, profile analyzer.Profile, build BuildInfo) error {
 	issues := result.issues
 	switch options.format {
+	case "agent":
+		result.stats.Warnings = result.warnings
+		return renderAgent(os.Stdout, issues, result.stats, agentDisplay{
+			groups: result.index.Groups, workspace: result.workspace, mode: options.analysis, scope: reviewScope(options, result.warnings), report: options.agentOut,
+			failLevel: analyzer.Severity(options.failLevel), fail: options.fail,
+			summary: options.summary, limit: options.limit, maxBytes: options.maxBytes,
+			compared: options.newFrom != "", existing: result.totals.AfterBaseline - len(issues),
+		})
 	case "github":
 		return githubAnnotations(os.Stdout, issues)
 	case "markdown":

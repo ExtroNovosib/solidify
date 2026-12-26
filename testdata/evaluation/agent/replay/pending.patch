@@ -1,0 +1,23 @@
+diff --git a/state.go b/state.go
+index 13124c3..e8f0292 100644
+--- a/state.go
++++ b/state.go
+@@ -2,6 +2,8 @@ package orders
+ 
+ func Label(state string) string {
+ 	switch state {
++	case "held":
++		return "Held"
+ 	case "draft":
+ 		return "Draft"
+ 	case "sent":
+diff --git a/store.go b/store.go
+index d22c15f..6087c3b 100644
+--- a/store.go
++++ b/store.go
+@@ -20,3 +20,5 @@ type Store struct{ Value string }
+ func (s *Store) Read() string        { return s.Value }
+ func (s *Store) Save(v string) error { s.Value = v; return nil }
+ func (s *Store) Delete() error       { s.Value = ""; return nil }
++
++func Publish(s *Store, value string) error { return Submit(ReadOnly{s.Value}, value) }

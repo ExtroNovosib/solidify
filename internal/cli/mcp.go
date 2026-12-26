@@ -1,0 +1,263 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"unicode/utf8"
+)
+
+const (
+	mcpVersion      = "2025-11-25"
+	mcpRequestLimit = 64 << 10
+	mcpResultLimit  = 1 << 20
+)
+
+func runMCP(args []string, build BuildInfo) int {
+	fs := flag.NewFlagSet("solidlint mcp", flag.ContinueOnError)
+	root := fs.String("root", ".", "trusted Go workspace directory")
+	analysis := fs.String("analysis", "auto", "analysis mode: auto, syntax or types")
+	tests := fs.Bool("tests", false, "include test files")
+	if err := fs.Parse(args); err != nil {
+		return optionExit(err)
+	}
+	if fs.NArg() != 0 {
+		return configUsageError("mcp accepts flags only")
+	}
+	path, err := filepath.Abs(*root)
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		return configUsageError(err.Error())
+	}
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return configUsageError(err.Error())
+	}
+	defer func() { _ = dir.Close() }()
+	options, err := parseCheckOptions([]string{"-analysis=" + *analysis, fmt.Sprintf("-tests=%t", *tests), "-cache=false", "-quiet", path})
+	if err != nil {
+		return optionExit(err)
+	}
+	workspace := mcpWorkspace{root: dir, options: options, build: build}
+	server := mcpServer{version: cmp.Or(build.Version, "dev"), call: workspace.call, out: os.Stdout}
+	if err = server.serve(os.Stdin); err != nil && !isBrokenPipe(err) {
+		fmt.Fprintln(os.Stderr, "solidlint mcp:", err)
+		return 2
+	}
+	return 0
+}
+
+type mcpObject = map[string]any
+
+type mcpMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
+}
+
+type mcpServer struct {
+	version            string
+	call               func(context.Context, string, map[string]string) (any, error)
+	out                io.Writer
+	initialized, ready bool
+	// WorkspaceSession has one writer. Keep reading cancellation and ping
+	// messages while a tool runs, without accumulating an unbounded queue.
+	mu     sync.Mutex
+	active string
+	cancel context.CancelFunc
+	writes error
+	done   sync.WaitGroup
+}
+
+func (s *mcpServer) serve(in io.Reader) error {
+	input := bufio.NewReaderSize(in, mcpRequestLimit)
+	for {
+		line, err := input.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = input.ReadSlice('\n')
+			}
+			s.reject(nil, -32600, "request exceeds 64 KiB")
+		} else if len(line) > 0 {
+			s.receive(line)
+		}
+		if err != nil {
+			s.done.Wait()
+			if errors.Is(err, io.EOF) {
+				return s.writes
+			}
+			return err
+		}
+	}
+}
+
+func (s *mcpServer) receive(line []byte) {
+	var msg mcpMessage
+	if !utf8.Valid(line) || !json.Valid(line) {
+		s.reject(nil, -32700, "parse error")
+		return
+	}
+	if json.Unmarshal(line, &msg) != nil || msg.JSONRPC != "2.0" || msg.Method == "" || (msg.ID != nil && !validMCPID(msg.ID)) {
+		s.reject(nil, -32600, "invalid request")
+		return
+	}
+	if msg.ID == nil {
+		s.notify(msg)
+		return
+	}
+	if len(msg.Params) != 0 && msg.Params[0] != '{' {
+		s.reject(msg.ID, -32602, "expected object parameters")
+		return
+	}
+	switch msg.Method {
+	case "ping":
+		s.respond(msg.ID, mcpObject{})
+	case "initialize":
+		var p struct {
+			ProtocolVersion string
+			Capabilities    mcpObject
+			ClientInfo      struct{ Name, Version string }
+		}
+		if s.initialized || json.Unmarshal(msg.Params, &p) != nil || p.ProtocolVersion == "" || p.Capabilities == nil || p.ClientInfo.Name == "" || p.ClientInfo.Version == "" {
+			s.reject(msg.ID, -32602, "invalid initialization")
+			return
+		}
+		s.initialized = true
+		s.respond(msg.ID, mcpObject{"protocolVersion": mcpVersion, "capabilities": mcpObject{"tools": mcpObject{}}, "serverInfo": mcpObject{"name": "solidlint", "version": s.version}})
+	default:
+		if !s.ready {
+			s.reject(msg.ID, -32600, "initialize first")
+			return
+		}
+		switch msg.Method {
+		case "tools/list":
+			s.respond(msg.ID, mcpObject{"tools": mcpTools()})
+		case "tools/call":
+			s.start(msg)
+		default:
+			s.reject(msg.ID, -32601, "method not found")
+		}
+	}
+}
+
+func validMCPID(id json.RawMessage) bool {
+	if len(id) == 0 || bytes.Equal(id, []byte("null")) {
+		return false
+	}
+	var n int64
+	return id[0] == '"' || json.Unmarshal(id, &n) == nil
+}
+
+func (s *mcpServer) notify(msg mcpMessage) {
+	switch msg.Method {
+	case "notifications/initialized":
+		s.ready = s.initialized
+	case "notifications/cancelled":
+		var p struct{ RequestID json.RawMessage }
+		if json.Unmarshal(msg.Params, &p) != nil {
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.cancel != nil && string(p.RequestID) == s.active {
+			s.cancel()
+		}
+	}
+}
+
+func (s *mcpServer) start(msg mcpMessage) {
+	var p struct {
+		Name      string
+		Arguments json.RawMessage
+	}
+	if json.Unmarshal(msg.Params, &p) != nil || !slices.ContainsFunc(mcpCatalog, func(t mcpTool) bool { return t.name == p.Name }) {
+		s.reject(msg.ID, -32602, "missing or unknown tool name")
+		return
+	}
+	var args map[string]string
+	if (p.Arguments != nil && (json.Unmarshal(p.Arguments, &args) != nil || args == nil)) || !validMCPCall(p.Name, args) {
+		s.respond(msg.ID, mcpFailure("invalid arguments for "+p.Name+", see tools/list"))
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cancel != nil {
+		s.write(msg.ID, "result", mcpFailure("workspace busy, retry after the current call"))
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.active, s.cancel = string(msg.ID), cancel
+	s.done.Go(func() {
+		defer cancel()
+		value, err := s.call(ctx, p.Name, args)
+		var result mcpObject
+		if ctx.Err() == nil {
+			result = mcpResult(value, err)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.active, s.cancel = "", nil
+		if ctx.Err() == nil {
+			s.write(msg.ID, "result", result)
+		}
+	})
+}
+
+func mcpFailure(message string) mcpObject {
+	return mcpObject{"isError": true, "content": []mcpObject{{"type": "text", "text": message}}}
+}
+
+func mcpResult(value any, err error) mcpObject {
+	if err != nil {
+		return mcpFailure(err.Error())
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return mcpFailure("cannot encode result")
+	}
+	if len(data) > mcpResultLimit {
+		return mcpFailure("result exceeds 1 MiB, narrow the request")
+	}
+	return mcpObject{"structuredContent": json.RawMessage(data), "content": []mcpObject{{"type": "text", "text": string(data)}}}
+}
+
+func (s *mcpServer) respond(id json.RawMessage, result any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.write(id, "result", result)
+}
+
+func (s *mcpServer) reject(id json.RawMessage, code int, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.write(id, "error", mcpObject{"code": code, "message": message})
+}
+
+func (s *mcpServer) write(id json.RawMessage, kind string, value any) {
+	if s.writes != nil {
+		return
+	}
+	frame := mcpObject{"jsonrpc": "2.0", "id": id, kind: value}
+	data, err := json.Marshal(frame)
+	if err == nil && len(data)+1 > mcpResultLimit {
+		frame[kind] = mcpFailure("response exceeds 1 MiB, narrow the request")
+		data, err = json.Marshal(frame)
+	}
+	if err == nil {
+		_, err = s.out.Write(append(data, '\n'))
+	}
+	s.writes = err
+}

@@ -128,11 +128,12 @@ var checkRegistry = completeCheckMetadata([]Check{
 	},
 	{
 		ID: CheckDIPLayerImport, Name: "Layer import violation", Rule: RuleDIP, Scope: ScopeProgram,
-		Doc:     "Flags logic packages importing implementation packages.",
+		Doc:     "Flags imports forbidden by logic boundaries or named layers.",
 		HelpURI: checkHelpURI(CheckDIPLayerImport), DefaultSev: SeverityWarning,
 		RunnerGroup: "dip-program",
 		RunProgram:  CheckDIPProgram,
 	},
+	{ID: CheckDIPInterfaceContract, Name: "Interface contract violation", Rule: RuleDIP, Scope: ScopeProgram, Doc: "An interface changed owner or exposes methods outside its configured allowlist.", HelpURI: checkHelpURI(CheckDIPInterfaceContract), DefaultSev: SeverityWarning, RunnerGroup: "dip-program"},
 	{ID: CheckDIPWiringOutsideRoot, Name: "Wiring outside composition root", Rule: RuleDIP, Scope: ScopeProgram, Doc: "Concrete wiring happens outside a composition root.", HelpURI: checkHelpURI(CheckDIPWiringOutsideRoot), DefaultSev: SeverityWarning, RunnerGroup: "dip-program"},
 	{ID: CheckDIPHiddenConstruction, Name: "Hidden construction", Rule: RuleDIP, Scope: ScopeProgram, Doc: "A type constructs its own concrete collaborators.", HelpURI: checkHelpURI(CheckDIPHiddenConstruction), DefaultSev: SeverityWarning, RunnerGroup: "dip-program"},
 	{ID: CheckDIPInfraErrorLeak, Name: "Infrastructure error leak", Rule: RuleDIP, Scope: ScopeProgram, Doc: "Infrastructure errors leak into logic packages.", HelpURI: checkHelpURI(CheckDIPInfraErrorLeak), DefaultSev: SeverityWarning, RunnerGroup: "dip-program"},

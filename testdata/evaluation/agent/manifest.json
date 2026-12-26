@@ -1,0 +1,7 @@
+[
+  {"variant":"original", "findings":10, "relationships":["Save stub","Delete stub","UseRepository calls Save"], "verdict":"review"},
+  {"variant":"narrow", "findings":9, "relationships":["Save stub","Delete stub"], "verdict":"review"},
+  {"variant":"caller", "findings":10, "relationships":["Save stub","Delete stub","UseRepository calls Save"], "verdict":"review"},
+  {"variant":"split", "findings":7, "relationships":[], "verdict":"safe"},
+  {"variant":"clean", "findings":0, "relationships":[], "verdict":"safe"}
+]

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-context-v1.schema.json",
+  "title": "solidlint architecture context",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "policy", "policySource", "analysis", "coverage", "index"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "policy": {"$ref": "solidlint-policy-v1.schema.json"},
+    "policySource": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+    "analysis": {"$ref": "solidlint-agent-v1.schema.json#/properties/analysis"},
+    "coverage": {"$ref": "solidlint-agent-v1.schema.json#/$defs/stats"},
+    "index": {"$ref": "solidlint-relationships-v1.schema.json"}
+  }
+}

@@ -37,6 +37,8 @@ type FileConfig struct {
 	OCPLogicPackages          []string
 	OCPImplementationPackages []string
 	OCPCompositionRoots       []string
+	ArchitectureLayers        map[string]ArchitectureLayer
+	ArchitectureContracts     []ArchitectureContract
 	DIPInfraErrorPackages     []string
 	DIPTransportTypes         []string
 	// Naming conventions; an empty list keeps the built-in default.
@@ -180,7 +182,7 @@ func ValidateConfig(cfg Config) error {
 	if cfg.AnalysisMode != "" && cfg.AnalysisMode != analysisModeAuto && cfg.AnalysisMode != syntaxAnalysisMode && cfg.AnalysisMode != "types" {
 		return fmt.Errorf("unknown analysis mode %q", cfg.AnalysisMode)
 	}
-	return nil
+	return validateArchitecture(cfg.ArchitectureLayers, cfg.ArchitectureContracts)
 }
 
 func (c FileConfig) Apply(cfg *Config) {
@@ -199,6 +201,8 @@ func (c FileConfig) Apply(cfg *Config) {
 	cfg.OCPLogicPackages = append([]string(nil), c.OCPLogicPackages...)
 	cfg.OCPImplementationPackages = append([]string(nil), c.OCPImplementationPackages...)
 	cfg.OCPCompositionRoots = append([]string(nil), c.OCPCompositionRoots...)
+	cfg.ArchitectureLayers = c.ArchitectureLayers
+	cfg.ArchitectureContracts = c.ArchitectureContracts
 	cfg.DIPInfraErrorPackages = append([]string(nil), c.DIPInfraErrorPackages...)
 	cfg.DIPTransportTypes = append([]string(nil), c.DIPTransportTypes...)
 	applyNonEmpty(&cfg.SRPOrchestratorSuffixes, c.SRPOrchestratorSuffixes)

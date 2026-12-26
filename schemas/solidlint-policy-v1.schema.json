@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-policy-v1.schema.json",
+  "title": "solidlint resolved architecture policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "logic_packages",
+    "implementation_packages",
+    "composition_roots",
+    "isp_consumer_packages",
+    "isp_source",
+    "packages",
+    "checks"
+  ],
+  "properties": {
+    "logic_packages": {"$ref": "solidlint-agent-v1.schema.json#/$defs/checks"},
+    "implementation_packages": {"$ref": "solidlint-agent-v1.schema.json#/$defs/checks"},
+    "composition_roots": {"$ref": "solidlint-agent-v1.schema.json#/$defs/checks"},
+    "isp_consumer_packages": {"$ref": "solidlint-agent-v1.schema.json#/$defs/checks"},
+    "isp_source": {"enum": ["isp.consumer_packages", "architecture.logic_packages", "all packages"]},
+    "layers": {
+      "type": "object",
+      "propertyNames": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+      "additionalProperties": {"$ref": "#/$defs/layer"}
+    },
+    "contracts": {"type": "array", "items": {"$ref": "#/$defs/contract"}},
+    "packages": {"type": ["array", "null"], "items": {"$ref": "#/$defs/package"}},
+    "checks": {"type": "array", "items": {"$ref": "solidlint-agent-v1.schema.json#/$defs/coverage"}},
+    "warnings": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"}
+  },
+  "$defs": {
+    "layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packages"],
+      "properties": {
+        "packages": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+        "forbidden_imports": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+        "forbidden_layers": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"}
+      }
+    },
+    "contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "interface", "allowed_methods", "status", "reason"],
+      "properties": {
+        "owner": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "interface": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "allowed_methods": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+        "status": {"enum": ["unverified", "verified", "violation"]},
+        "reason": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"}
+      }
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "logic", "implementation", "composition_root", "isp_consumer"],
+      "properties": {
+        "package": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "layer": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "logic": {"type": "boolean"},
+        "implementation": {"type": "boolean"},
+        "composition_root": {"type": "boolean"},
+        "isp_consumer": {"type": "boolean"}
+      }
+    }
+  }
+}

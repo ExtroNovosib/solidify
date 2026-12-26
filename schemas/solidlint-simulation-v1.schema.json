@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-simulation-v1.schema.json",
+  "title": "solidlint candidate simulation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "candidates"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "candidates": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/outcome"}}
+  },
+  "$defs": {
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate"],
+      "properties": {
+        "candidate": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "error": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "result": {"$ref": "solidlint-verification-v1.schema.json"}
+      },
+      "oneOf": [{"required": ["error"]}, {"required": ["result"]}]
+    }
+  }
+}

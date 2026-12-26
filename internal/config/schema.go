@@ -91,7 +91,7 @@ func schemaProperties(checkIDs []string, thresholds map[string]any) map[string]a
 		"srp":                nestedStringArrays("orchestrator_suffixes"),
 		"ocp":                nestedStringArrays("discriminator_fields", "allow_dispatch_types", "allow_packages"),
 		"isp":                nestedStringArrays("wiring_aggregate_suffixes", "execution_methods", "consumer_packages"),
-		"architecture":       nestedStringArrays("logic_packages", "implementation_packages", "composition_roots"),
+		"architecture":       architectureSchema(),
 		"dip":                nestedStringArrays("infra_error_packages", "transport_types", "domain_packages", "data_bag_suffixes", "detail_imports"),
 	}
 }
@@ -102,4 +102,25 @@ func nestedStringArrays(names ...string) map[string]any {
 		properties[name] = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "uniqueItems": true}
 	}
 	return map[string]any{"type": "object", "additionalProperties": false, "properties": properties}
+}
+
+func architectureSchema() map[string]any {
+	base := nestedStringArrays("logic_packages", "implementation_packages", "composition_roots")
+	properties := base["properties"].(map[string]any)
+	name := map[string]any{"type": "string", "pattern": `\S`}
+	names := map[string]any{"type": "array", "items": name, "uniqueItems": true}
+	requiredNames := map[string]any{"type": "array", "minItems": 1, "items": name, "uniqueItems": true}
+	properties["layers"] = map[string]any{
+		"type": "object", "propertyNames": name, "additionalProperties": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"packages"},
+			"properties": map[string]any{"packages": requiredNames, "forbidden_imports": names, "forbidden_layers": names},
+		},
+	}
+	properties["contracts"] = map[string]any{
+		"type": "array", "uniqueItems": true, "items": map[string]any{
+			"type": "object", "additionalProperties": false, "required": []string{"owner", "interface", "allowed_methods"},
+			"properties": map[string]any{"owner": name, "interface": name, "allowed_methods": requiredNames},
+		},
+	}
+	return base
 }

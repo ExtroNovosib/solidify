@@ -12,6 +12,8 @@ Example: scan the package directory and review the reported evidence before supp
 - Evidence names the matched source construct; metrics record measured values, configured thresholds, and comparators. Fingerprints use the check ID, portable path, subject, and identity, never the message or measured counts.
 - A logic package may not import a configured `architecture.implementation_packages` pattern or a built-in detail import. The built-in list defaults to `database/sql`, `database/sql/driver`, `net/http`, and `os/exec`; `dip.detail_imports` replaces it with exact import paths when set.
 
+[Named layers](../../architecture.md) may independently forbid direct import patterns or imports from another layer. Composition roots remain exempt. Multiple matching restrictions produce a single finding with the original import identity. Explicit bans include data-only uses of `net/http`.
+
 ## Examples
 
 ```go

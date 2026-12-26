@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-agent-v1.schema.json",
+  "title": "solidlint filtered agent review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "fingerprintVersion", "kind", "capabilities", "toolVersion",
+    "policyDigest", "buildDigest", "profile", "analysis", "tests", "fail",
+    "failLevel", "scope", "targets", "modules", "stats", "totals", "findings", "details"
+  ],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "fingerprintVersion": {"const": 4},
+    "kind": {"const": "review"},
+    "capabilities": {"const": ["explain"]},
+    "toolVersion": {"$ref": "#/$defs/text"},
+    "policyDigest": {"$ref": "#/$defs/hash"},
+    "buildDigest": {"$ref": "#/$defs/hash"},
+    "profile": {"enum": ["stable", "all", "calibration"]},
+    "analysis": {"enum": ["syntax", "types", "auto"]},
+    "tests": {"type": "boolean"},
+    "fail": {"type": "boolean"},
+    "failLevel": {"enum": ["note", "warning", "error"]},
+    "scope": {"enum": ["full", "changed-from", "full-fallback", "new-from"]},
+    "revision": {"$ref": "#/$defs/text"},
+    "targets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}},
+    "modules": {"type": "object", "additionalProperties": {"type": "string"}},
+    "stats": {"$ref": "#/$defs/stats"},
+    "totals": {"$ref": "#/$defs/totals"},
+    "findings": {"$ref": "solidlint-result-v3.schema.json"},
+    "groups": {"$ref": "#/$defs/findingGroups"},
+    "details": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/hash"},
+      "additionalProperties": {"$ref": "#/$defs/detail"}
+    }
+  },
+  "if": {"properties": {"scope": {"const": "full"}}},
+  "then": {"not": {"required": ["revision"]}},
+  "else": {"required": ["revision"]},
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "checks": {"type": ["array", "null"], "items": {"$ref": "#/$defs/text"}},
+    "detail": {
+      "type": "object", "additionalProperties": false,
+      "required": ["package", "remediation", "exception"],
+      "properties": {
+        "package": {"$ref": "#/$defs/text"},
+        "remediation": {"$ref": "#/$defs/text"},
+        "exception": {"$ref": "#/$defs/text"},
+        "extractionCandidates": {"type": "array", "items": {"$ref": "solidlint-result-v3.schema.json#/$defs/group"}}
+      }
+    },
+    "totals": {
+      "type": "object", "additionalProperties": false,
+      "required": ["beforeSuppression", "afterSuppression", "afterExclusions", "afterBaseline", "visible"],
+      "properties": {
+        "beforeSuppression": {"$ref": "#/$defs/count"},
+        "afterSuppression": {"$ref": "#/$defs/count"},
+        "afterExclusions": {"$ref": "#/$defs/count"},
+        "afterBaseline": {"$ref": "#/$defs/count"},
+        "visible": {"$ref": "#/$defs/count"}
+      }
+    },
+    "stats": {
+      "type": "object", "additionalProperties": false,
+      "required": ["planIdentity", "selectedChecks", "skippedChecks", "groups", "packages", "checkCoverage"],
+      "properties": {
+        "planIdentity": {"$ref": "#/$defs/text"},
+        "selectedChecks": {"$ref": "#/$defs/checks"},
+        "skippedChecks": {"$ref": "#/$defs/checks"},
+        "groups": {"type": ["array", "null"], "items": {"$ref": "#/$defs/runner"}},
+        "packages": {"type": ["array", "null"], "items": {"$ref": "#/$defs/package"}},
+        "checkCoverage": {"type": "array", "items": {"$ref": "#/$defs/coverage"}},
+        "warnings": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "runner": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "scope", "executions", "cacheHits", "cacheMisses"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "scope": {"enum": ["program", "package"]},
+        "executions": {"$ref": "#/$defs/count"},
+        "cacheHits": {"$ref": "#/$defs/count"},
+        "cacheMisses": {"$ref": "#/$defs/count"}
+      }
+    },
+    "package": {
+      "type": "object", "additionalProperties": false,
+      "required": ["package", "typeComplete"],
+      "properties": {
+        "package": {"$ref": "#/$defs/text"},
+        "typeComplete": {"type": "boolean"},
+        "skippedLocal": {"type": "boolean"}
+      }
+    },
+    "coverage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["check", "status", "reason"],
+      "properties": {
+        "check": {"$ref": "#/$defs/text"},
+        "status": {"$ref": "#/$defs/text"},
+        "reason": {"$ref": "#/$defs/text"}
+      }
+    },
+    "texts": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+    "fingerprints": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/hash"}},
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "symbol", "path", "line", "column"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/text"},
+        "symbol": {"$ref": "#/$defs/text"},
+        "path": {"$ref": "#/$defs/text"},
+        "line": {"type": "integer", "minimum": 1},
+        "column": {"type": "integer", "minimum": 1}
+      }
+    },
+    "findingGroups": {"type": "array", "items": {"$ref": "#/$defs/group"}},
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "family",
+        "summary",
+        "advice",
+        "fingerprints",
+        "symbols",
+        "signatures",
+        "constraints",
+        "exceptions",
+        "uncertainty",
+        "tests",
+        "evidence"
+      ],
+      "properties": {
+        "key": {"$ref": "#/$defs/text"},
+        "family": {"$ref": "solidlint-result-v3.schema.json#/items/properties/rule"},
+        "summary": {"$ref": "#/$defs/text"},
+        "advice": {"$ref": "#/$defs/text"},
+        "fingerprints": {"$ref": "#/$defs/fingerprints", "minItems": 1},
+        "symbols": {"$ref": "#/$defs/texts"},
+        "signatures": {"$ref": "#/$defs/texts"},
+        "constraints": {"$ref": "#/$defs/texts"},
+        "exceptions": {"$ref": "#/$defs/texts"},
+        "uncertainty": {"$ref": "#/$defs/texts"},
+        "tests": {"$ref": "#/$defs/texts"},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/site"}}
+      }
+    }
+  }
+}

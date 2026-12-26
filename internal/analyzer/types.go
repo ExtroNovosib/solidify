@@ -68,6 +68,7 @@ const (
 
 	CheckDIPConcreteDependency CheckID = "SOLID-D/concrete-dependency"
 	CheckDIPLayerImport        CheckID = "SOLID-D/layer-import"
+	CheckDIPInterfaceContract  CheckID = "SOLID-D/interface-contract"
 	CheckDIPWiringOutsideRoot  CheckID = "SOLID-D/wiring-outside-root"
 	CheckDIPHiddenConstruction CheckID = "SOLID-D/hidden-construction"
 	CheckDIPInfraErrorLeak     CheckID = "SOLID-D/infra-error-leak"
@@ -332,6 +333,8 @@ type Config struct {
 	OCPLogicPackages               []string
 	OCPImplementationPackages      []string
 	OCPCompositionRoots            []string
+	ArchitectureLayers             map[string]ArchitectureLayer
+	ArchitectureContracts          []ArchitectureContract
 	ExcludedFiles                  []string
 
 	// LSP

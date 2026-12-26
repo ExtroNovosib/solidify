@@ -34,6 +34,8 @@ type cacheKeyMaterial struct {
 	OCPLogicPackages           []string
 	OCPImplementationPackages  []string
 	OCPCompositionRoots        []string
+	ArchitectureLayers         map[string]ArchitectureLayer
+	ArchitectureContracts      []ArchitectureContract
 	ISPWiringAggregateSuffixes []string
 	ISPConsumerPackages        []string
 	ISPExecutionMethods        []string
@@ -72,6 +74,8 @@ func newCacheKeyMaterial(cfg Config, plan ExecutionPlan, build string) cacheKeyM
 		OCPLogicPackages:           cfg.OCPLogicPackages,
 		OCPImplementationPackages:  cfg.OCPImplementationPackages,
 		OCPCompositionRoots:        cfg.OCPCompositionRoots,
+		ArchitectureLayers:         cfg.ArchitectureLayers,
+		ArchitectureContracts:      cfg.ArchitectureContracts,
 		ISPWiringAggregateSuffixes: cfg.ISPWiringAggregateSuffixes,
 		ISPConsumerPackages:        cfg.ISPConsumerPackages,
 		ISPExecutionMethods:        cfg.ISPExecutionMethods,

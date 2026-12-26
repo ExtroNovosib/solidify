@@ -1,0 +1,22 @@
+package orders
+
+import "errors"
+
+type Repository interface {
+	Read() string
+	Save(string) error
+	Delete() error
+}
+
+type ReadOnly struct{ Value string }
+
+func (r ReadOnly) Read() string                  { return r.Value }
+func (ReadOnly) Save(string) error               { panic("not supported") }
+func (ReadOnly) Delete() error                   { return errors.ErrUnsupported }
+func Submit(repo Repository, value string) error { return repo.Save(value) }
+
+type Store struct{ Value string }
+
+func (s *Store) Read() string        { return s.Value }
+func (s *Store) Save(v string) error { s.Value = v; return nil }
+func (s *Store) Delete() error       { s.Value = ""; return nil }

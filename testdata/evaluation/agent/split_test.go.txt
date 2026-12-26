@@ -1,0 +1,17 @@
+package violations
+
+import "testing"
+
+func TestCapabilities(t *testing.T) {
+	var reader Reader = &ReadOnlyRepository{}
+	if _, ok := reader.(Writer); ok {
+		t.Fatal("reader still satisfies Writer")
+	}
+	writer := new(RecordingWriter)
+	if err := TryWrite(writer); err != nil {
+		t.Fatal(err)
+	}
+	if len(writer.values) != 1 || writer.values[0] != "x" {
+		t.Fatalf("unexpected writes %q", writer.values)
+	}
+}

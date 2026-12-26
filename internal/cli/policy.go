@@ -3,10 +3,12 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/ExtroNovosib/solidify/internal/analyzer"
 	configpkg "github.com/ExtroNovosib/solidify/internal/config"
+	"github.com/ExtroNovosib/solidify/internal/report"
 )
 
 type checkPolicy struct {
@@ -117,13 +119,19 @@ func applyCheckOverrides(cfg *analyzer.Config, options *checkOptions, fileConfig
 }
 
 type analysisResult struct {
-	issues     []analyzer.Issue
-	stats      analyzer.ExecutionStats
-	warnings   []string
-	timings    *analyzer.Timings
-	suppressed []suppressedFinding
-	expired    []string
-	candidates map[string][]analyzer.SymbolGroup
+	index        analyzer.RelationshipIndex
+	architecture analyzer.ArchitecturePolicy
+	hidden       []report.Disposition
+	sources      map[string]string
+	workspace    analyzer.ReviewWorkspace
+	totals       report.AgentTotals
+	issues       []analyzer.Issue
+	stats        analyzer.ExecutionStats
+	warnings     []string
+	timings      *analyzer.Timings
+	suppressed   []suppressedFinding
+	expired      []string
+	candidates   map[string][]analyzer.SymbolGroup
 }
 
 func executeAnalysis(policy checkPolicy) (analysisResult, error) {
@@ -136,34 +144,77 @@ func executeAnalysis(policy checkPolicy) (analysisResult, error) {
 	if err != nil {
 		return analysisResult{}, err
 	}
-	if err := analyzer.ValidateSuppressions(packages); err != nil {
+	if err = analyzer.ValidateSuppressions(packages); err != nil {
 		return analysisResult{}, err
 	}
-	run := analyzer.RunOptions{Timings: result.timings}
+	collect := opts.agentOut != "" || opts.format == "agent" || opts.capture || opts.relationships
+	if collect {
+		result.workspace = analyzer.DescribeReviewWorkspace(packages, opts.paths)
+		// RunWithOptions removes excluded and generated files in place. Record
+		// their provenance while the original package universe is intact.
+		if opts.capture {
+			result.sources, err = result.workspace.ReviewSources(packages, policy.config)
+			if err != nil {
+				return analysisResult{}, err
+			}
+		}
+	}
+	run := result.runOptions(policy, collect, &warnings)
+	issues, stats := analyzer.RunWithOptions(packages, policy.config, policy.plan, run)
+	packages = packages[:len(stats.Packages)]
+	if err = analyzer.FinalizeIssues(issues, "workspace"); err != nil {
+		return analysisResult{}, fmt.Errorf("internal analysis error: %w", err)
+	}
+	analyzer.ApplySeverity(issues, policy.fileConfig.Severities)
+	result.totals.AfterSuppression = len(issues)
+	result.totals.BeforeSuppression += len(issues)
+	if opts.capture {
+		for _, issue := range issues {
+			if analyzer.Excluded(filepath.ToSlash(issue.Pos.Filename), policy.fileConfig.Excludes) {
+				result.recordHidden(issue, "excluded", "excluded by policy")
+			}
+		}
+	}
+	issues = filterIssues(issues, policy.fileConfig.Excludes)
+	result.totals.AfterExclusions = len(issues)
+	warnings = append(warnings, stats.Warnings...)
+	result.issues, result.stats, result.warnings = issues, stats, warnings
+	result.stats.Warnings = warnings
+	if collect {
+		result.index = analyzer.AnalyzeRelationships(packages, policy.config, issues, stats)
+		result.architecture = analyzer.DescribeArchitecturePolicy(packages, policy.config, policy.plan)
+	}
+	if opts.details || collect {
+		result.candidates = analyzer.ExtractionCandidates(packages, policy.config, issues)
+	}
+	return result, nil
+}
+
+func (r *analysisResult) runOptions(policy checkPolicy, collect bool, warnings *[]string) analyzer.RunOptions {
+	opts := policy.options
+	run := analyzer.RunOptions{Timings: r.timings}
 	if opts.changedFrom != "" {
 		files, why := changedSources(opts)
 		if why != "" {
-			warnings = append(warnings, "changed-from: "+why+", scanning all packages")
+			*warnings = append(*warnings, "changed-from: "+why+", scanning all packages")
 		} else {
 			run.ChangedFiles = files
 		}
 	}
-	if opts.evaluate {
+	if collect {
 		run.OnSuppressed = func(issue analyzer.Issue, reason string) {
-			result.suppressed = append(result.suppressed, suppressedFinding{issue.ID(), reason})
+			r.totals.BeforeSuppression++
+			if opts.capture {
+				hidden := []analyzer.Issue{issue}
+				analyzer.ApplySeverity(hidden, policy.fileConfig.Severities)
+				r.recordHidden(hidden[0], "suppressed", reason)
+			}
 		}
 	}
-	issues, stats := analyzer.RunWithOptions(packages, policy.config, policy.plan, run)
-	if err := analyzer.FinalizeIssues(issues, "workspace"); err != nil {
-		return analysisResult{}, fmt.Errorf("internal analysis error: %w", err)
+	if opts.evaluate {
+		run.OnSuppressed = func(issue analyzer.Issue, reason string) {
+			r.suppressed = append(r.suppressed, suppressedFinding{issue.ID(), reason})
+		}
 	}
-	analyzer.ApplySeverity(issues, policy.fileConfig.Severities)
-	issues = filterIssues(issues, policy.fileConfig.Excludes)
-	warnings = append(warnings, stats.Warnings...)
-	result.issues, result.stats, result.warnings = issues, stats, warnings
-	result.stats.Warnings = warnings
-	if opts.details {
-		result.candidates = analyzer.ExtractionCandidates(packages, policy.config, issues)
-	}
-	return result, nil
+	return run
 }

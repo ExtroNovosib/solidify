@@ -1,0 +1,12 @@
+package violations
+
+import "testing"
+
+func TestCapabilities(t *testing.T) {
+	defer func() {
+		if got := recover(); got != "save is not supported on a read-only repository" {
+			t.Fatalf("expected the Save stub panic, got %v", got)
+		}
+	}()
+	_ = UseRepository(&ReadOnlyRepository{})
+}

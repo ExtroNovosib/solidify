@@ -42,6 +42,20 @@ type jsonIssue struct {
 
 // EncodeJSON serializes findings in the canonical schema version 3 format.
 func EncodeJSON(issues []analyzer.Issue) ([]byte, error) {
+	out, err := canonicalFindings(issues)
+	if err != nil {
+		return nil, err
+	}
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(out); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+}
+
+func canonicalFindings(issues []analyzer.Issue) ([]jsonIssue, error) {
 	if err := analyzer.FinalizeIssues(issues, "workspace"); err != nil {
 		return nil, err
 	}
@@ -71,13 +85,7 @@ func EncodeJSON(issues []analyzer.Issue) ([]byte, error) {
 			Metrics: issue.Metrics, Groups: issue.Groups, Related: related,
 		})
 	}
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(out); err != nil {
-		return nil, err
-	}
-	return buffer.Bytes(), nil
+	return out, nil
 }
 
 func jsonRelatedLocations(issue analyzer.Issue) ([]jsonRelatedLocation, error) {

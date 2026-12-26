@@ -172,6 +172,7 @@ func comparisonFingerprints(policy checkPolicy) (map[string]bool, error) {
 	policy.options.session = nil
 	policy.options.paths = paths
 	policy.options.newFrom = ""
+	policy.options.agentOut = ""
 	policy.options.timings = false
 	policy.config.CacheEnabled = false
 	base, err := executeAnalysis(policy)

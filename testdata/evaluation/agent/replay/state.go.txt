@@ -1,0 +1,13 @@
+package orders
+
+func Label(state string) string {
+	switch state {
+	case "draft":
+		return "Draft"
+	case "sent":
+		return "Sent"
+	case "done":
+		return "Done"
+	}
+	return "Unknown"
+}

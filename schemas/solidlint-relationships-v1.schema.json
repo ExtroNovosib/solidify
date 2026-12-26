@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-relationships-v1.schema.json",
+  "title": "solidlint relationship index",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["groups", "risks", "symbols", "limitations"],
+  "properties": {
+    "groups": {"$ref": "solidlint-agent-v1.schema.json#/$defs/findingGroups"},
+    "risks": {"$ref": "#/$defs/risks"},
+    "symbols": {"type": "array", "items": {"$ref": "#/$defs/symbol"}},
+    "limitations": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"}
+  },
+  "$defs": {
+    "risks": {"type": "array", "items": {"$ref": "#/$defs/risk"}},
+    "risk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "kind", "strength", "summary", "fingerprint", "evidence"],
+      "properties": {
+        "key": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "kind": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "strength": {"const": "observed"},
+        "summary": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "fingerprint": {"$ref": "solidlint-agent-v1.schema.json#/$defs/hash"},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "solidlint-agent-v1.schema.json#/$defs/site"}}
+      }
+    },
+    "symbol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "qualified",
+        "kind",
+        "package",
+        "location",
+        "methods",
+        "implementations",
+        "dependencies",
+        "signatures",
+        "fingerprints",
+        "clusters",
+        "evidence"
+      ],
+      "properties": {
+        "name": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "qualified": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "kind": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "package": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "location": {"$ref": "solidlint-agent-v1.schema.json#/$defs/site"},
+        "methods": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+        "implementations": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+        "dependencies": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+        "signature": {"$ref": "solidlint-agent-v1.schema.json#/$defs/text"},
+        "signatures": {"$ref": "solidlint-agent-v1.schema.json#/$defs/texts"},
+        "fingerprints": {"$ref": "solidlint-agent-v1.schema.json#/$defs/fingerprints"},
+        "clusters": {"type": "array", "items": {"$ref": "solidlint-result-v3.schema.json#/$defs/group"}},
+        "evidence": {"type": "array", "items": {"$ref": "solidlint-agent-v1.schema.json#/$defs/site"}}
+      }
+    }
+  }
+}

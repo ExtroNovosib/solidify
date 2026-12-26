@@ -19,7 +19,7 @@ func TestCheckRegistryCompleteness(t *testing.T) {
 		CheckOCPConcreteParameter, CheckOCPClosedFactory, CheckOCPImplementationCoupling,
 		CheckOCPParallelImplementations, CheckLSPNonExactEOF, CheckLSPNilEmbeddedInterface,
 		CheckISPFatInterface, CheckISPUsageRatio, CheckISPConsumerRole, CheckISPUnusedDependency, CheckISPStubImplementation,
-		CheckDIPConcreteDependency, CheckDIPLayerImport, CheckDIPWiringOutsideRoot,
+		CheckDIPConcreteDependency, CheckDIPLayerImport, CheckDIPInterfaceContract, CheckDIPWiringOutsideRoot,
 		CheckDIPHiddenConstruction, CheckDIPInfraErrorLeak, CheckDIPTransportLeak,
 	}
 	got := RegisteredCheckIDs()
@@ -113,8 +113,8 @@ func TestCheckRegistryProfilesModesAndSurfaces(t *testing.T) {
 	if pluginCount != 20 {
 		t.Fatalf("plugin checks = %d, want 20", pluginCount)
 	}
-	if modeCounts[SyntaxEquivalent] != 4 || modeCounts[SyntaxConservative] != 9 || modeCounts[SyntaxUnavailable] != 20 {
-		t.Fatalf("syntax capability counts = %v, want equivalent=4 conservative=9 unavailable=20", modeCounts)
+	if modeCounts[SyntaxEquivalent] != 4 || modeCounts[SyntaxConservative] != 9 || modeCounts[SyntaxUnavailable] != 21 {
+		t.Fatalf("syntax capability counts = %v, want equivalent=4 conservative=9 unavailable=21", modeCounts)
 	}
 }
 
