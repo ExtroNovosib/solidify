@@ -11,6 +11,7 @@ concurrency:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         go: ["1.26.x", stable]
@@ -20,8 +21,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with: {go-version: "${{ matrix.go }}", cache: true}
-      # Let the Makefile own the package selection and run lint once.
-      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+      # Keep the compatibility host on 1.26. Go 1.27 needs an export data v5 reader.
+      - if: matrix.go == '1.26.x'
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+      - if: matrix.go == 'stable'
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
       - run: make check-fast GOLANGCI_LINT=golangci-lint
   hardening:
     runs-on: ubuntu-latest
