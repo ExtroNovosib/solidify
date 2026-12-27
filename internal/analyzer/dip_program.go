@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strconv"
 	"strings"
 )
 
@@ -97,7 +98,7 @@ func emitDIPLayerImport(pkgs []*packageFiles, cfg Config) []Issue {
 			continue
 		}
 		imports := pkg.imports
-		if layerName != "" && len(imports) == 0 {
+		if len(imports) == 0 {
 			imports = importsFromSyntax(pkg.files)
 		}
 		for _, imported := range imports {
@@ -528,21 +529,23 @@ func dipSelectorPackagePath(sel *ast.SelectorExpr, info *types.Info) string {
 func httpImportIsDataOnly(pkg *packageFiles) bool {
 	used := false
 	for _, file := range pkg.files {
-		alias := ""
+		aliases := map[string]bool{}
 		for _, imported := range file.Imports {
-			if imported.Path.Value != `"net/http"` {
+			path, err := strconv.Unquote(imported.Path.Value)
+			if err != nil || path != "net/http" {
 				continue
 			}
-			alias = "http"
+			alias := "http"
 			if imported.Name != nil {
 				alias = imported.Name.Name
 			}
+			if alias == "." || alias == "_" {
+				return false
+			}
+			aliases[alias] = true
 		}
-		if alias == "" {
+		if len(aliases) == 0 {
 			continue
-		}
-		if alias == "." || alias == "_" {
-			return false
 		}
 		safe := true
 		ast.Inspect(file, func(node ast.Node) bool {
@@ -551,7 +554,7 @@ func httpImportIsDataOnly(pkg *packageFiles) bool {
 				return true
 			}
 			id, ok := selector.X.(*ast.Ident)
-			if !ok || id.Name != alias {
+			if !ok || !aliases[id.Name] {
 				return true
 			}
 			if pkg.info != nil {

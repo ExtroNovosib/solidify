@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -124,5 +125,36 @@ func TestCandidatePatchConfinesWrites(t *testing.T) {
 	}
 	if got := string(workflowRead(t, target)); got != "one\n" {
 		t.Fatal(got)
+	}
+}
+
+func TestCandidateGitRename(t *testing.T) {
+	const pure = "diff --git a/p.go b/dir/q.go\nsimilarity index 100%\nrename from p.go\nrename to dir/q.go\n"
+	for _, tc := range []struct{ patch, want string }{
+		{pure, "one\ntwo\n"},
+		{strings.Replace(pure, "100%", "50%", 1) + "index abc..def 100644\n--- a/p.go\n+++ b/dir/q.go\n@@ -1 +1 @@\n-one\n+ONE\n", "ONE\ntwo\n"},
+	} {
+		root := t.TempDir()
+		workflowFile(t, filepath.Join(root, "p.go"), "one\ntwo\n")
+		if err := runCandidatePatch(t, root, tc.patch); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "p.go")); !os.IsNotExist(err) {
+			t.Fatal("old path remains")
+		}
+		if got := workflowRead(t, filepath.Join(root, "dir", "q.go")); string(got) != tc.want {
+			t.Fatal(string(got))
+		}
+		workflowFile(t, filepath.Join(root, "p.go"), "original")
+		if err := runCandidatePatch(t, root, tc.patch); err == nil {
+			t.Fatal("overwrote destination")
+		}
+	}
+	for _, path := range []string{"../outside.go", "go.mod", ".git/bad.go", "/bad.go"} {
+		root := t.TempDir()
+		workflowFile(t, filepath.Join(root, "p.go"), "one")
+		if err := runCandidatePatch(t, root, strings.ReplaceAll(pure, "dir/q.go", path)); err == nil {
+			t.Fatal(path)
+		}
 	}
 }

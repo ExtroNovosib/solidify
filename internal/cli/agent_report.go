@@ -54,9 +54,14 @@ func reviewDigests(p checkPolicy, dir string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	settings, err := goBuildSettings(dir)
-	if err != nil {
-		return "", "", fmt.Errorf("read Go build settings: %w", err)
+	var settings map[string]string
+	if p.options.simulation != nil {
+		settings = p.options.simulation.settings
+	} else {
+		settings, err = goBuildSettings(dir)
+		if err != nil {
+			return "", "", fmt.Errorf("read Go build settings: %w", err)
+		}
 	}
 	// Cache location, diagnostics and the current binary do not define policy.
 	cfg := p.config

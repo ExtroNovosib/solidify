@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -401,6 +402,13 @@ func runProgramScopedChecks(pkgs []*packageFiles, cfg Config, plan ExecutionPlan
 	var all []Issue
 	for _, group := range plan.groups {
 		if group.Scope != ScopeProgram {
+			continue
+		}
+		// Keep the policy checks visible in coverage, but avoid computing a
+		// workspace cache key when none of them has a policy to enforce.
+		if group.Name == "dip-program" && !slices.ContainsFunc(group.Checks, func(id CheckID) bool {
+			return missingArchitectureRequirement(id, cfg) == ""
+		}) {
 			continue
 		}
 		check, ok := runnerForGroup(group)

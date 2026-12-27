@@ -13,14 +13,14 @@ import (
 )
 
 type agentDisplay struct {
-	groups              []analyzer.FindingGroup
-	workspace           analyzer.ReviewWorkspace
-	mode, scope, report string
-	failLevel           analyzer.Severity
-	fail, summary       bool
-	limit, maxBytes     int
-	compared            bool
-	existing            int
+	groups                      []analyzer.FindingGroup
+	workspace                   analyzer.ReviewWorkspace
+	mode, scope, report, detail string
+	failLevel                   analyzer.Severity
+	fail, summary               bool
+	limit, maxBytes             int
+	compared                    bool
+	existing                    int
 }
 
 type agentRow struct {
@@ -52,19 +52,29 @@ func renderAgent(w io.Writer, issues []analyzer.Issue, stats analyzer.ExecutionS
 	if err != nil {
 		return err
 	}
+	detail := cfg.detail
+	if detail == "" && cfg.report != "" {
+		detail = "index"
+	}
 	guidance := map[string]string{}
-	for _, g := range cfg.groups {
-		for _, fp := range g.Fingerprints {
-			if guidance[fp] == "" {
-				guidance[fp] = fmt.Sprintf(" group=%q advice=%q", g.Key, g.Advice)
+	if detail == "advice" {
+		for _, g := range cfg.groups {
+			for _, fp := range g.Fingerprints {
+				if guidance[fp] == "" {
+					guidance[fp] = fmt.Sprintf(" group=%q advice=%q", g.Key, g.Advice)
+				}
 			}
 		}
 	}
 	var records strings.Builder
 	shown := 0
 	for _, row := range rows[:n] {
-		line := fmt.Sprintf("%s %s %q:%d:%d %s %q%s\n", row.ref, row.severity, row.path,
-			row.line, row.column, row.id, row.message, guidance[row.fingerprint])
+		line := fmt.Sprintf("%s %s %q:%d:%d %s", row.ref, row.severity, row.path,
+			row.line, row.column, row.id)
+		if detail != "index" {
+			line += fmt.Sprintf(" %q%s", row.message, guidance[row.fingerprint])
+		}
+		line += "\n"
 		if cfg.maxBytes >= 0 && len(header)+len(omitted(shown+1))+records.Len()+len(line) > cfg.maxBytes {
 			break
 		}

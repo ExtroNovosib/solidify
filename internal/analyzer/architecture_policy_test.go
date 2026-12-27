@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,8 +89,70 @@ func TestArchitectureLayerImports(t *testing.T) {
 		}
 		cfg.Profile = ProfileStable
 		stable, _ := RunPlan(pkgs, cfg, sessionPlan(t, cfg))
-		if hasCheck(stable, CheckDIPLayerImport) {
-			t.Fatal("stable profile selected architecture rules")
+		if got := issuesWithCheck(stable, CheckDIPLayerImport); len(got) != 1 || got[0].Evidence != legacy[0].Evidence {
+			t.Fatalf("stable layer evidence in %s: %v", mode, got)
+		}
+		cfg.DisabledChecks = []CheckID{CheckDIPLayerImport}
+		disabled, _ := RunPlan(pkgs, cfg, sessionPlan(t, cfg))
+		if hasCheck(disabled, CheckDIPLayerImport) {
+			t.Fatal("disabled layer check ran")
+		}
+	}
+}
+
+func TestStableArchitectureRequiresPolicy(t *testing.T) {
+	root := writeArchitectureFixture(t)
+	cfg := DefaultConfig()
+	cfg.Profile = ProfileStable
+	cfg.CacheDir = t.TempDir()
+	cfg.CacheEnabled = true
+	pkgs := sessionLoad(t, nil, root, cfg)
+	plan := sessionPlan(t, cfg)
+	issues, stats := RunPlan(pkgs, cfg, plan)
+	coverage := coverageByCheck(t, stats)
+	for _, id := range []CheckID{CheckDIPLayerImport, CheckDIPInterfaceContract} {
+		if hasCheck(issues, id) || coverage[id].Status != "configuration-unavailable" {
+			t.Fatalf("without policy: %s %v", id, coverage[id])
+		}
+	}
+	for _, group := range stats.Groups {
+		if group.Name == "dip-program" && (group.Executions != 0 || group.CacheHits != 0 || group.CacheMisses != 0) {
+			t.Fatalf("unconfigured policy did work: %+v", group)
+		}
+	}
+	// Reuse the selection. Only the policy changed.
+	legacy := dipArchitectureConfig()
+	cfg.OCPLogicPackages = legacy.OCPLogicPackages
+	cfg.OCPImplementationPackages = legacy.OCPImplementationPackages
+	cfg.OCPCompositionRoots = legacy.OCPCompositionRoots
+	issues, stats = RunPlan(pkgs, cfg, plan)
+	if got := issuesWithCheck(issues, CheckDIPLayerImport); len(got) != 1 || dipProgramHit(stats) {
+		t.Fatalf("legacy policy: %v, stats: %v", got, stats.Groups)
+	}
+}
+
+func TestStableLayerHTTPImportSpellings(t *testing.T) {
+	root := t.TempDir()
+	initTempModule(t, root)
+	for pkg, src := range map[string]string{
+		"status": "import h `net/http`\nconst Code = h.StatusOK\n",
+		"client": "import h \"net/http\"\nimport codes \"net/http\"\nvar Client h.Client\nconst Code = codes.StatusOK\n",
+	} {
+		if err := os.Mkdir(filepath.Join(root, pkg), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writePolicyFixture(t, filepath.Join(root, pkg, "http.go"), "package "+pkg+"\n"+src)
+	}
+	cfg := DefaultConfig()
+	cfg.Profile = ProfileStable
+	cfg.OCPLogicPackages = []string{"tempmod/**"}
+	cfg.OCPImplementationPackages = []string{"tempmod/adapters/**"}
+	for _, mode := range []string{"types", "auto", "syntax"} {
+		cfg.AnalysisMode = mode
+		pkgs := sessionLoad(t, nil, root, cfg)
+		got := issuesWithCheck(Run(pkgs, cfg, nil), CheckDIPLayerImport)
+		if len(got) != 1 || got[0].Evidence != "layer-import:from=tempmod/client;to=net/http" {
+			t.Errorf("%s: expected only the behavioral import, got %v", mode, got)
 		}
 	}
 }
@@ -158,6 +221,7 @@ func TestArchitectureContractEmbeddedAndSuppressed(t *testing.T) {
 func TestArchitecturePolicyInvalidatesCacheAndSession(t *testing.T) {
 	root := sessionFixture(t)
 	cfg := DefaultConfig()
+	cfg.Profile = ProfileStable
 	cfg.AnalysisMode = "types"
 	cfg.CacheDir = t.TempDir()
 	cfg.CacheEnabled = true

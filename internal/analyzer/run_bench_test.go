@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+// BenchmarkRunStableLoaded isolates the default CLI selection and checks
+// from go list, compiler caches and filesystem cache lookups.
+func BenchmarkRunStableLoaded(b *testing.B) {
+	cfg := DefaultConfig()
+	cfg.Profile = ProfileStable
+	cfg.CacheEnabled = false
+	pkgs, _, err := LoadWorkspace([]string{testdataDir(b, "violations")}, false, "types")
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if issues := Run(pkgs, cfg, nil); len(issues) == 0 {
+			b.Fatal("expected stable findings")
+		}
+	}
+}
+
 func BenchmarkRunSelectedCold(b *testing.B) {
 	root := testdataDir(b, "violations")
 	cacheRoot := b.TempDir()

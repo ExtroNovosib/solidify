@@ -251,7 +251,7 @@ func TestRelationshipUnresolvedCalls(t *testing.T) {
 	cfg.CacheEnabled = false
 	idx, _ := relationshipFixture(t, map[string]string{"x.go": relationshipSource + `
  func Reassigned(r Repository) error { r=Writer{};return r.Save("x") }
- func Call() { _=Reassigned(&Reader{}); f:=Use;_=f(&Reader{}) }
+ func Call() { _=Reassigned(&Reader{}); f:=Use;f=Reassigned;_=f(&Reader{}) }
  `}, cfg)
 	if slices.ContainsFunc(idx.Risks, func(r RiskPath) bool { return r.Kind == "stub-call" }) || !strings.Contains(strings.Join(idx.Limitations, " "), "Indirect calls") {
 		t.Fatalf("ambiguous path was treated as direct: %+v", idx)
@@ -285,5 +285,39 @@ func TestRelationshipDistinctModules(t *testing.T) {
 	}
 	if _, err = idx.Select("interface", "repo.Repository"); err == nil {
 		t.Fatal("ambiguous package suffix was accepted")
+	}
+}
+
+func TestRelationshipForwardedStubs(t *testing.T) {
+	const extra = `
+ func NewReader() Repository { return &Reader{} }
+ func Forward(a,b Repository) error { alias:=b; return Use(alias) }
+ func Wrapper(r Repository) error { return Forward(Writer{},r) }
+ func Loop(r Repository) error { if false {return Loop(r)}; return Wrapper(r) }
+ func Ambiguous(r Repository) error { r=Writer{};return Wrapper(r) }
+ `
+	for _, tc := range []struct {
+		source string
+		want   int
+	}{
+		{"Loop(&Reader{})", 6},
+		{"f:=Wrapper; f(&Reader{})", 5},
+		{"Wrapper(NewReader())", 6},
+		{"var r Repository = &Reader{}; Wrapper(r)", 5},
+		{"Forward(&Reader{},Writer{})", 0},
+		{"Loop(Writer{})", 0},
+		{"Ambiguous(&Reader{})", 0},
+		{"var r Repository = &Reader{}; r=Writer{}; Wrapper(r)", 0},
+	} {
+		idx, _ := relationshipFixture(t, map[string]string{"x.go": relationshipSource + extra + "func Run(){" + tc.source + "}"}, DefaultConfig())
+		var paths []RiskPath
+		for _, r := range idx.Risks {
+			if r.Kind == "stub-call" {
+				paths = append(paths, r)
+			}
+		}
+		if tc.want == 0 && len(paths) != 0 || tc.want > 0 && (len(paths) != 1 || len(paths[0].Evidence) != tc.want || !strings.Contains(paths[0].Summary, "Forward")) {
+			t.Errorf("%s: %v", tc.source, paths)
+		}
 	}
 }

@@ -44,10 +44,13 @@ func applyCandidate(dir, file string, touched map[string]bool) error {
 		if err != nil {
 			return err
 		}
-		if touched[section.name] {
+		if touched[section.name] || touched[section.rename] {
 			return fmt.Errorf("duplicate patch section for %q", section.name)
 		}
 		touched[section.name] = true
+		if section.rename != "" {
+			touched[section.rename] = true
+		}
 		if err := section.apply(root, &lines); err != nil {
 			return fmt.Errorf("%s: %w", section.name, err)
 		}
@@ -93,13 +96,17 @@ func (lines *patchLines) take(prefix string) string {
 }
 
 type patchSection struct {
-	name           string
+	name, rename   string
+	pure           bool
 	create, remove bool
 }
 
 func (lines *patchLines) section() (patchSection, error) {
 	var section patchSection
 	gitHeader := lines.take("diff --git ")
+	if similarity := lines.take("similarity index "); similarity != "" {
+		return lines.renameSection(gitHeader, similarity)
+	}
 	mode := lines.take("new file mode ")
 	if mode == "" {
 		mode = lines.take("deleted file mode ")
@@ -120,7 +127,39 @@ func (lines *patchLines) section() (patchSection, error) {
 	if section.create {
 		section.name = to
 	}
+	if (section.create || section.remove) && isModuleManifest(section.name) {
+		return section, errors.New("only existing go.mod or go.sum files may be edited")
+	}
 	return section, section.checkGitHeader(gitHeader, mode, index)
+}
+
+// Require explicit Git metadata. Mismatched ordinary diff headers are
+// ambiguous and must never implicitly move a file.
+func (lines *patchLines) renameSection(header, similarity string) (patchSection, error) {
+	var s patchSection
+	percent, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(similarity, "similarity index "), "%\n"))
+	from := strings.TrimSuffix(strings.TrimPrefix(lines.take("rename from "), "rename from "), "\n")
+	to := strings.TrimSuffix(strings.TrimPrefix(lines.take("rename to "), "rename to "), "\n")
+	if err != nil || percent < 0 || percent > 100 || similarity != fmt.Sprintf("similarity index %d%%\n", percent) || from == to || header != "diff --git a/"+from+" b/"+to+"\n" {
+		return s, errors.New("inconsistent Git rename")
+	}
+	for _, p := range []string{from, to} {
+		name, e := candidateName("a/" + p)
+		if e != nil || name != p || !strings.HasSuffix(p, ".go") {
+			return s, errors.New("invalid Go rename path")
+		}
+	}
+	s.name, s.rename, s.pure = from, to, percent == 100
+	if s.pure {
+		return s, nil
+	}
+	if index := lines.take("index "); index != "" && !patchIndex.MatchString(index) {
+		return s, errors.New("invalid rename index")
+	}
+	if lines.take("--- ") != "--- a/"+from+"\n" || lines.take("+++ ") != "+++ b/"+to+"\n" {
+		return s, errors.New("inconsistent rename headers")
+	}
+	return s, nil
 }
 
 func (s patchSection) checkGitHeader(header, mode, index string) error {
@@ -152,13 +191,22 @@ func (s patchSection) apply(root *os.Root, lines *patchLines) error {
 	if err != nil {
 		return err
 	}
-	out, rest, err := patchHunks(src, *lines)
+	out, rest := string(src), []string(*lines)
+	if !s.pure {
+		out, rest, err = patchHunks(src, *lines)
+	}
 	if err != nil {
 		return err
 	}
 	*lines = rest
 	if s.remove && len(out) != 0 {
 		return errors.New("partial file deletion")
+	}
+	if s.rename != "" {
+		if err := createPatchedFile(root, filepath.FromSlash(s.rename), out); err != nil {
+			return err
+		}
+		return root.Remove(path)
 	}
 	if !s.create {
 		if err := root.Remove(path); err != nil {

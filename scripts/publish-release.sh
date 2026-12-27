@@ -61,7 +61,7 @@ done
 }
 
 case "$version" in
-	v0 | v0.*[!0-9.]* | v[!0-9]* | *.*.*.* | v*.*.*)
+	v*.*.*)
 		# The stricter checks below reject empty and leading-zero components.
 		;;
 	*) die "version must use vMAJOR.MINOR.PATCH format (for example, v0.2.0)" ;;
@@ -82,14 +82,16 @@ done
 
 remote=${RELEASE_REMOTE:-origin}
 branch=${RELEASE_BRANCH:-main}
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 cd "$repo_root"
 
 command -v git >/dev/null 2>&1 || die "git is required"
 command -v make >/dev/null 2>&1 || die "make is required"
 
 [ "$(git branch --show-current)" = "$branch" ] || die "releases must be published from branch $branch"
+start_commit=$(git rev-parse HEAD)
+git diff --cached --quiet -- .plans || die "unstage changes staged under .plans before releasing"
 git remote get-url "$remote" >/dev/null 2>&1 || die "remote $remote does not exist"
 if [ "$dry_run" = true ]; then
 	remote_commit=$(git ls-remote --heads "$remote" "refs/heads/$branch" | awk 'NR == 1 { print $1 }')
@@ -108,6 +110,8 @@ if git rev-parse --verify --quiet "refs/tags/$version" >/dev/null; then
 fi
 if git ls-remote --exit-code --tags "$remote" "refs/tags/$version" >/dev/null 2>&1; then
 	die "remote tag $version already exists; choose a new version"
+else
+	[ "$?" -eq 2 ] || die "could not check remote tag $version"
 fi
 
 rollover="$script_dir/rollover-changelog.sh"
@@ -125,8 +129,8 @@ rm -f "$changelog_check"
 
 echo "Release candidate: $version"
 echo "Destination:       $remote/$branch"
-echo "Current changes:"
-git status --short
+echo "Release inputs (excluding .plans):"
+git status --short -- . ':(exclude).plans'
 
 if [ "$dry_run" = true ]; then
 	echo "Would update release-version examples in README.md to $version"
@@ -136,7 +140,7 @@ if [ "$dry_run" = true ]; then
 		echo "Would bootstrap pinned GoReleaser v2.17.1 when no executable is configured"
 		echo "Would run: make release-snapshot with that GoReleaser executable"
 	fi
-	echo "Would stage all repository changes and create a release commit when needed"
+	echo "Would stage the qualified changes excluding .plans and create a release commit when needed"
 	echo "Would run: git push $remote $branch"
 	if [ "$skip_checks" = false ]; then
 		echo "Would run the external-consumer smoke test against the pushed commit"
@@ -146,11 +150,28 @@ if [ "$dry_run" = true ]; then
 	exit 0
 fi
 
-readme_tmp=$(mktemp "${TMPDIR:-/tmp}/solidlint-readme.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/solidlint-release.XXXXXX")
+readme_tmp="$work/README.md"
+restore_inputs=true
 cleanup() {
-	rm -f "$readme_tmp"
+	# A failed or cancelled qualification must leave Unreleased retryable.
+	# Preserve concurrent edits, including a branch switch or a new commit.
+	if [ "$restore_inputs" = true ] && [ "$(git rev-parse HEAD)" = "$start_commit" ] &&
+		[ "$(git branch --show-current)" = "$branch" ]; then
+		for file in README.md CHANGELOG.md; do
+			if [ -f "$work/$file.orig" ] && cmp -s "$file" "$work/$file"; then
+				cp "$work/$file.orig" "$file" || echo "release cleanup failed for $file" >&2
+			fi
+		done
+	fi
+	rm -rf "$work"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+cp README.md "$work/README.md.orig"
+cp CHANGELOG.md "$work/CHANGELOG.md.orig"
+cp CHANGELOG.md "$work/CHANGELOG.md"
+"$rollover" "$version" "$work/CHANGELOG.md"
 sed -E \
 	-e "s|(github.com/ExtroNovosib/solidify/cmd/solidlint@)v[0-9]+\.[0-9]+\.[0-9]+|\\1$version|g" \
 	-e "s|^([[:space:]]+version: )v[0-9]+\.[0-9]+\.[0-9]+$|\\1$version|" \
@@ -166,14 +187,22 @@ grep -Fq "github.com/ExtroNovosib/solidify/cmd/solidlint@$version" README.md ||
 grep -Fq "version: $version" README.md ||
 	die "could not update README plugin examples to $version"
 
-"$rollover" "$version" CHANGELOG.md
+cp "$work/CHANGELOG.md" CHANGELOG.md
 
-echo "Release change set:"
-git status --short
-git diff --stat
+# Compare the exact Git tree, including new files, before touching the user's
+# index. A check or another process may change the checkout during a long run.
+release_tree() (
+	export GIT_INDEX_FILE="$work/index"
+	git read-tree "$start_commit"
+	git add -A -- . ':(exclude).plans'
+	git write-tree
+)
+qualified_tree=$(release_tree)
+echo "Release change set (excluding .plans):"
+git diff --stat "$start_commit" "$qualified_tree"
 
 if [ "$assume_yes" = false ]; then
-	printf "Qualify, commit all changes, push %s, and publish %s? [y/N] " "$branch" "$version"
+	printf "Qualify and commit these changes, push %s, and publish %s? [y/N] " "$branch" "$version"
 	read -r answer
 	case "$answer" in
 		y | Y | yes | YES) ;;
@@ -211,24 +240,33 @@ if [ "$skip_checks" = false ]; then
 		fi
 	fi
 	[ -x "$syft_bin" ] || die "Syft executable is not available: $syft_bin"
-	syft_dir=$(CDPATH= cd -- "$(dirname -- "$syft_bin")" && pwd)
+	syft_dir=$(CDPATH='' cd -- "$(dirname -- "$syft_bin")" && pwd)
 	PATH="$syft_dir:$PATH" GORELEASER_CURRENT_TAG="$version" make release-snapshot GORELEASER="$goreleaser_bin"
 fi
 
-git add -A
+current_tree=$(release_tree)
+[ "$qualified_tree" = "$current_tree" ] || die "release inputs changed during qualification"
+[ "$(git branch --show-current)" = "$branch" ] && [ "$(git rev-parse HEAD)" = "$start_commit" ] ||
+	die "release branch changed during qualification"
+git diff --cached --quiet -- .plans || die "unstage changes staged under .plans before releasing"
+restore_inputs=false
+git add -A -- . ':(exclude).plans'
+[ "$(git write-tree)" = "$qualified_tree" ] || die "staged content differs from qualified tree"
 if ! git diff --cached --quiet; then
 	commit_message=${RELEASE_COMMIT_MESSAGE:-Release solidlint $version}
 	git commit -m "$commit_message"
 fi
 
-git push "$remote" "HEAD:refs/heads/$branch"
 release_commit=$(git rev-parse HEAD)
+[ "$(git rev-parse "$release_commit^{tree}")" = "$qualified_tree" ] ||
+	die "release commit differs from qualified tree"
+git push "$remote" "$release_commit:refs/heads/$branch"
 
 if [ "$skip_checks" = false ]; then
 	make release-consumer-smoke SOLIDLINT_VERSION="$release_commit"
 fi
 
-git tag -a "$version" -m "solidlint $version"
+git tag -a "$version" "$release_commit" -m "solidlint $version"
 if ! git push "$remote" "refs/tags/$version"; then
 	echo "publish-release: tag push failed; local tag $version was kept for inspection" >&2
 	echo "publish-release: after resolving the problem, push it with: git push $remote refs/tags/$version" >&2

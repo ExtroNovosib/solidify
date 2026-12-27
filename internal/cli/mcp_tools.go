@@ -9,23 +9,44 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/ExtroNovosib/solidify/internal/analyzer"
 	"github.com/ExtroNovosib/solidify/internal/report"
 )
 
 type mcpWorkspace struct {
-	root    *os.Root
-	options checkOptions
-	build   BuildInfo
-	session analyzer.WorkspaceSession
-	latest  mcpReview
+	root     *os.Root
+	options  checkOptions
+	build    BuildInfo
+	mu       sync.Mutex
+	sessions []*analyzer.WorkspaceSession
+	latest   mcpReview
 }
 
 type mcpReview struct {
 	ID            string             `json:"reportId"`
 	Review        report.AgentReview `json:"review"`
 	stamp, commit string
+}
+
+// Each concurrent scan exclusively owns its incremental state. Reuse
+// the most recently released session for sequential requests.
+func (w *mcpWorkspace) acquire() *analyzer.WorkspaceSession {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if n := len(w.sessions); n > 0 {
+		s := w.sessions[n-1]
+		w.sessions = w.sessions[:n-1]
+		return s
+	}
+	return new(analyzer.WorkspaceSession)
+}
+
+func (w *mcpWorkspace) release(s *analyzer.WorkspaceSession) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.sessions = append(w.sessions, s)
 }
 
 func (w *mcpWorkspace) call(ctx context.Context, name string, args map[string]string) (any, error) {
@@ -41,7 +62,9 @@ func (w *mcpWorkspace) call(ctx context.Context, name string, args map[string]st
 		return mcpExplain(review, name, args["fingerprint"])
 	}
 	opts := w.options
-	opts.session = &w.session
+	opts.ctx = ctx
+	opts.session = w.acquire()
+	defer w.release(opts.session)
 	opts.relationships = true
 	// Resolve policy again on every call, including after a file is created or removed.
 	file, err := analyzer.FindConfigForTargets(opts.paths)
@@ -155,21 +178,36 @@ func (w *mcpWorkspace) check(ctx context.Context, p checkPolicy, mode, from stri
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	w.latest = mcpReview{ID: rand.Text(), Review: review, stamp: stamp, commit: rev.commit}
-	return w.latest, nil
+	return mcpReview{ID: rand.Text(), Review: review, stamp: stamp, commit: rev.commit}, nil
+}
+
+// Publish in response order. Cancelled or oversized replies must not
+// invalidate a handle the client is still using.
+func (w *mcpWorkspace) publish(review mcpReview) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.latest = review
 }
 
 func (w *mcpWorkspace) lookup(path, id string) (report.AgentReview, error) {
 	if path != "" {
 		return mcpRead(w.root, path, report.ReadAgentReview)
 	}
-	if id != "" && id == w.latest.ID {
+	w.mu.Lock()
+	latest := w.latest
+	w.mu.Unlock()
+	if id != "" && id == latest.ID {
 		opts := w.options
-		opts.session = &w.session
+		opts.session = new(analyzer.WorkspaceSession)
 		stamp, err := watchSnapshot(opts)
-		rev, e := w.revision(w.latest.Review.Revision)
-		if err == nil && e == nil && stamp == w.latest.stamp && rev.commit == w.latest.commit {
-			return w.latest.Review, nil
+		rev, e := w.revision(latest.Review.Revision)
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if w.latest.ID != id {
+			return report.AgentReview{}, errors.New("stale reportId")
+		}
+		if err == nil && e == nil && stamp == latest.stamp && rev.commit == latest.commit {
+			return latest.Review, nil
 		}
 		w.latest = mcpReview{}
 	}

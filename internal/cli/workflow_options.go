@@ -12,7 +12,7 @@ import (
 type workflowFlags struct {
 	out, before, focus, from, symbol, iface, constructor, pkg string
 	candidates                                                []string
-	agentOut, fromReport                                      string
+	agentOut, fromReport, agentDetail                         string
 	limit, maxBytes                                           int
 	summary                                                   bool
 	jsonOut, sarifOut, statsOut                               string
@@ -35,6 +35,7 @@ func (w *workflowFlags) register(fs *flag.FlagSet) {
 	fs.Func("candidate", "candidate unified diff for simulate (repeatable)", func(name string) error { w.candidates = append(w.candidates, name); return nil })
 	fs.StringVar(&w.agentOut, "agent-out", "", "write the complete filtered review for offline explanation (check or watch)")
 	fs.StringVar(&w.fromReport, "from-report", "", "explain a unique 8–64 digit hex prefix offline (only -format=text|json allowed)")
+	fs.StringVar(&w.agentDetail, "agent-detail", "", "agent rows: index (default with -agent-out), message (default without report), or advice")
 	fs.IntVar(&w.limit, "limit", -1, "agent output only: maximum displayed findings (0 for summary, unlimited if omitted)")
 	fs.IntVar(&w.maxBytes, "max-bytes", -1, "agent output only: UTF-8 byte budget including mandatory summary (unlimited if omitted)")
 	fs.BoolVar(&w.summary, "summary", false, "agent output only: show counts and coverage without findings (conflicts with -limit)")
@@ -126,6 +127,8 @@ func (o checkOptions) checkCommand(command string) error {
 		return errors.New("offline explain accepts only a fingerprint prefix, -from-report and optional -format=text|json")
 	case o.set["agent-out"] && (!check || o.agentOut == ""):
 		return errors.New("-agent-out requires check or watch and a report filename")
+	case o.set["agent-detail"] && (!check || o.format != "agent" || (o.agentDetail != "index" && o.agentDetail != "message" && o.agentDetail != "advice")):
+		return errors.New("-agent-detail requires check or watch, -format=agent and index, message or advice")
 	case (o.set["limit"] || o.set["max-bytes"] || o.set["summary"]) && o.format != "agent":
 		return errors.New("-limit, -max-bytes and -summary require -format=agent")
 	case o.set["limit"] && o.limit < 0 || o.set["max-bytes"] && o.maxBytes <= 0:

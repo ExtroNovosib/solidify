@@ -51,7 +51,7 @@ func runMCP(args []string, build BuildInfo) int {
 		return optionExit(err)
 	}
 	workspace := mcpWorkspace{root: dir, options: options, build: build}
-	server := mcpServer{version: cmp.Or(build.Version, "dev"), call: workspace.call, out: os.Stdout}
+	server := mcpServer{capacity: 4, publish: workspace.publish, version: cmp.Or(build.Version, "dev"), call: workspace.call, out: os.Stdout}
 	if err = server.serve(os.Stdin); err != nil && !isBrokenPipe(err) {
 		fmt.Fprintln(os.Stderr, "solidlint mcp:", err)
 		return 2
@@ -69,17 +69,17 @@ type mcpMessage struct {
 }
 
 type mcpServer struct {
+	publish            func(mcpReview)
 	version            string
 	call               func(context.Context, string, map[string]string) (any, error)
 	out                io.Writer
 	initialized, ready bool
-	// WorkspaceSession has one writer. Keep reading cancellation and ping
-	// messages while a tool runs, without accumulating an unbounded queue.
-	mu     sync.Mutex
-	active string
-	cancel context.CancelFunc
-	writes error
-	done   sync.WaitGroup
+	// Keep the reader responsive without an unbounded queue.
+	mu       sync.Mutex
+	capacity int
+	active   map[string]context.CancelFunc
+	writes   error
+	done     sync.WaitGroup
 }
 
 func (s *mcpServer) serve(in io.Reader) error {
@@ -172,10 +172,18 @@ func (s *mcpServer) notify(msg mcpMessage) {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.cancel != nil && string(p.RequestID) == s.active {
-			s.cancel()
+		if cancel := s.active[mcpIDKey(p.RequestID)]; cancel != nil {
+			cancel()
 		}
 	}
+}
+
+func mcpIDKey(raw json.RawMessage) string {
+	var id string
+	if len(raw) > 0 && raw[0] == '"' && json.Unmarshal(raw, &id) == nil {
+		return "s:" + id
+	}
+	return string(raw)
 }
 
 func (s *mcpServer) start(msg mcpMessage) {
@@ -194,12 +202,20 @@ func (s *mcpServer) start(msg mcpMessage) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cancel != nil {
+	key := mcpIDKey(msg.ID)
+	if s.active == nil {
+		s.active = make(map[string]context.CancelFunc)
+	}
+	if s.active[key] != nil {
+		s.write(msg.ID, "error", mcpObject{"code": -32600, "message": "duplicate active request ID"})
+		return
+	}
+	if len(s.active) >= max(1, s.capacity) {
 		s.write(msg.ID, "result", mcpFailure("workspace busy, retry after the current call"))
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s.active, s.cancel = string(msg.ID), cancel
+	s.active[key] = cancel
 	s.done.Go(func() {
 		defer cancel()
 		value, err := s.call(ctx, p.Name, args)
@@ -209,9 +225,11 @@ func (s *mcpServer) start(msg mcpMessage) {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.active, s.cancel = "", nil
-		if ctx.Err() == nil {
-			s.write(msg.ID, "result", result)
+		delete(s.active, key)
+		if ctx.Err() == nil && s.write(msg.ID, "result", result) && result["isError"] != true && s.publish != nil {
+			if review, ok := value.(mcpReview); ok {
+				s.publish(review)
+			}
 		}
 	})
 }
@@ -246,13 +264,14 @@ func (s *mcpServer) reject(id json.RawMessage, code int, message string) {
 	s.write(id, "error", mcpObject{"code": code, "message": message})
 }
 
-func (s *mcpServer) write(id json.RawMessage, kind string, value any) {
+func (s *mcpServer) write(id json.RawMessage, kind string, value any) bool {
 	if s.writes != nil {
-		return
+		return false
 	}
 	frame := mcpObject{"jsonrpc": "2.0", "id": id, kind: value}
 	data, err := json.Marshal(frame)
-	if err == nil && len(data)+1 > mcpResultLimit {
+	fits := len(data)+1 <= mcpResultLimit
+	if err == nil && !fits {
 		frame[kind] = mcpFailure("response exceeds 1 MiB, narrow the request")
 		data, err = json.Marshal(frame)
 	}
@@ -260,4 +279,5 @@ func (s *mcpServer) write(id json.RawMessage, kind string, value any) {
 		_, err = s.out.Write(append(data, '\n'))
 	}
 	s.writes = err
+	return fits && err == nil
 }

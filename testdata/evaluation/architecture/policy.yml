@@ -1,0 +1,9 @@
+architecture:
+  layers:
+    orders:
+      packages: [example.com/orders]
+      forbidden_imports: [net/http]
+  contracts:
+    - owner: example.com/orders
+      interface: Reader
+      allowed_methods: [Read]

@@ -4,7 +4,7 @@ A standard byte-stream Read consumes a record, copies a prefix and returns io.Er
 
 ## Product contract
 
-- Maturity: **experimental**. Select `profile: all` or explicitly enable this check; the stable profile remains seven checks.
+- Maturity: **experimental**. Select `profile: all` or explicitly enable this check.
 - Analysis modes: types required; withheld in syntax and incomplete-auto packages.
 - Surfaces: standalone CLI, module plugin, and matched-ABI Go plugin.
 - Evidence records the owned contract or method sets and related positions. Existing JSON v3 and SARIF formats are preserved.

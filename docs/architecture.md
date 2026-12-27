@@ -11,9 +11,6 @@ solidlint check ./...
 The report shows which packages match `logic_packages`, `implementation_packages` and `composition_roots`. ISP consumer checks use `isp.consumer_packages`, falling back to `architecture.logic_packages` and then all packages. Composition roots are exempt from these ISP consumer checks and import restrictions. Check coverage explains selection, missing configuration and type availability. Contract status describes the declaration before suppression or baseline filtering.
 
 ```yaml
-enabled_checks:
-  - SOLID-D/layer-import
-  - SOLID-D/interface-contract
 architecture:
   logic_packages: [example.com/shop/internal/orders/**]
   implementation_packages: [example.com/shop/internal/db/**]
@@ -37,4 +34,8 @@ The optional `layers` mapping assigns import paths to named layers. Package and 
 
 [Interface contract](checks/SOLID-D/interface-contract.md) requires an exact owner import path and a unique owner and interface pair. Each contract lists one or more distinct Go method names. Embedded methods count. A moved owner behind an alias is reported at the alias. If an owner is loaded but the declaration disappeared, the check reports the missing declaration. Scanning only the new package cannot establish what happened at the original owner. Such contracts appear as `unverified` until the owner is included and typed.
 
-Both checks are experimental and CLI-only. Configure them explicitly as above or use `-profile=all`. Configuring a layer or contract alone keeps the stable selection unchanged.
+## Upgrading from v0.8.0
+
+The stable CLI now enforces both checks. A named layer or the combination of `logic_packages` and `implementation_packages` activates import restrictions. Each entry under `contracts` activates an interface policy. Projects without these settings get no new findings. Both checks remain outside the package-scoped plugins.
+
+Review current findings with `solidlint check -fail=false ./...` before upgrading an enforcement job. Existing explicit enables still work. To defer one check, remove any explicit enable for that ID and list it under `disabled_checks`. The [graduation review](evaluations/architecture.md) records the cases, controls and coverage limits.

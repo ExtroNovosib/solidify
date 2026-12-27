@@ -3,10 +3,14 @@
 `solidlint` finds explainable SOLID design smells in Go code. It complements
 `golangci-lint`; it does not prove that a program is SOLID.
 
-solidlint requires Go 1.26. The default `stable` profile runs exactly seven
-corpus-backed checks: `SOLID-S/large-type`, `SOLID-S/data-clump`,
+solidlint requires Go 1.26. In this checkout the default `stable` profile selects nine
+corpus-backed checks. Seven work without an architecture policy, including
+`SOLID-S/large-type`, `SOLID-S/data-clump`,
 `SOLID-O/type-dispatch`, the three stable `SOLID-I/*` checks, and
-`SOLID-D/concrete-dependency`. Use `-profile=all` for all 34 checks or
+`SOLID-D/concrete-dependency`. The CLI also enforces `SOLID-D/layer-import`
+and `SOLID-D/interface-contract` when you configure their
+[architecture policies](docs/architecture.md). With the v0.8.0
+binary, explicitly enable those two checks. Use `-profile=all` for all 34 checks or
 `-enable-checks=SOLID-S/complex-function,...` for granular experimental opt-in.
 Use `-profile=calibration` for the dedicated high-precision ISP lane
 (`SOLID-I/consumer-role` and `SOLID-I/unused-dependency`); see
@@ -26,13 +30,16 @@ A types-required check never emits from an incomplete package. Type information 
 metrics, interface contracts, embedded interfaces, concrete dependencies, and
 module-wide OCP correlation; all checks remain explicitly heuristic.
 
+See the [v1 compatibility contract](docs/compatibility.md) for supported
+interfaces, migration from v0.8.0 and the release checks.
+
 ## Installation
 
 `solidlint` requires Go 1.26 when installed from source. Pin a release in local
 and CI automation so upgrades remain deliberate:
 
 ```sh
-go install github.com/ExtroNovosib/solidify/cmd/solidlint@v0.8.0
+go install github.com/ExtroNovosib/solidify/cmd/solidlint@v1.0.0
 solidlint -version
 solidlint -fail=false ./...
 ```
@@ -49,7 +56,7 @@ For GitHub Actions, keep installation and enforcement explicit:
 - uses: actions/setup-go@v7
   with:
     go-version: "1.26.x"
-- run: go install github.com/ExtroNovosib/solidify/cmd/solidlint@v0.8.0
+- run: go install github.com/ExtroNovosib/solidify/cmd/solidlint@v1.0.0
 - run: solidlint ./...
 ```
 
@@ -94,7 +101,7 @@ and structurally parallel implementations. The existing
 under OCP.
 
 DIP checks include zero-config concrete field/constructor dependencies plus
-opt-in architecture-aware rules driven by the same `architecture:` lists as
+policy checks driven by the same `architecture:` lists as
 OCP implementation coupling. `SOLID-D/layer-import` emits one finding per
 forbidden import (threshold 1), while `SOLID-O/implementation-coupling`
 aggregates implementation imports per package (default threshold 2). Additional
@@ -178,6 +185,9 @@ solidlint explain <prefix> -from-report=review.json
 Replace `<prefix>` with a displayed reference. The second command reads only
 the [saved review](docs/workflows.md#review-with-a-coding-agent). Display
 limits leave the full filtered report and the check's failure threshold intact.
+With a saved report the preview lists references, locations, severity and
+rule IDs. Add `-agent-detail=message` for the diagnostic text or
+`-agent-detail=advice` for inline refactoring guidance.
 
 For a refactor, capture the working tree before changing it. Compare against
 that snapshot and check the Git diff for new callers of existing risks.
@@ -195,7 +205,8 @@ See [refactoring workflows](docs/workflows.md#verify-a-refactor) for
 `context`, `policy`, grouped evidence, verdicts and `simulate`. For persistent
 clients, [solidlint mcp](docs/mcp.md) exposes seven read-only tools over stdio.
 The [evaluation](docs/evaluations/agent-v1.md) covers the cases where warning
-counts alone missed unsafe behavior.
+counts alone missed unsafe behavior. The [follow-up evaluation](docs/evaluations/agent-followup.md)
+covers token counts, paired reviews, architecture checks and timing limits.
 
 ## Output
 
@@ -228,33 +239,47 @@ Local development has explicit short, full, and release tiers:
 ```sh
 make check-fast
 make check
-SOLIDLINT_VERSION=v0.8.0 make check-release
+SOLIDLINT_VERSION=v1.0.0 make check-release
 ```
 
 `make check-fast` runs formatting, `go vet`, unit tests, integration tests, and
 self-lint for the edit loop. `make check` adds subprocess E2E, race, coverage,
-smoke, precision, cache parity, SARIF/schema, module/shared plugin, version, and
-vulnerability gates, with each target owned once. Use it before pushing.
-`make check-release` additionally builds the release snapshot and validates the
-published module version from a clean external consumer; it requires
-`SOLIDLINT_VERSION` and release tooling.
+smoke, precision, cache parity, SARIF/schema, module/shared plugin, version,
+publisher and vulnerability gates, with each target owned once. The publisher
+test uses a disposable local Git remote. Use `make check` before pushing.
+If you use toolchain shims, compare `go version` with the Go version in
+`govulncheck -version`. Set `GOTOOLCHAIN` to the same patched Go release for
+both commands when they differ.
+`make check-release` additionally builds and verifies the local release
+snapshot and tests the specified module version in a clean external consumer.
+The installed version can differ from the checkout. The command above tests
+the published pin. For release qualification use the intended public commit
+or tag. `make release-snapshot` needs GoReleaser, Syft, Python 3 and the
+v0.8.0 Git tag. It rebuilds `dist/`, verifies the six archives and their
+SPDX inventories, then runs the [upgrade replay](docs/compatibility.md#release-evidence)
+against the native archive. Use `make verify-release` to repeat validation on
+the freshly built files.
 
-To prepare and publish a release end to end, run the guarded publisher with the
-next immutable semantic version:
+To prepare and publish a release end to end, set `NEXT_VERSION` to the next
+unused `vMAJOR.MINOR.PATCH` tag. The script defaults to `main`. This repository
+uses `master`, so specify it explicitly.
 
 ```sh
-make publish VERSION=v0.8.0
+RELEASE_BRANCH=master make publish VERSION="$NEXT_VERSION" PUBLISH_FLAGS=--dry-run
+RELEASE_BRANCH=master make publish VERSION="$NEXT_VERSION"
 ```
 
 The script verifies the branch and remote history, updates README release pins,
 moves the `## Unreleased` entries of `CHANGELOG.md` under a new `## VERSION`
 heading (it refuses to publish without release notes), shows the complete
 change set, and asks once before proceeding. It runs the full
-local gate and a GoReleaser snapshot, stages and commits all current changes,
+local gate and a GoReleaser snapshot, stages and commits the qualified changes,
 pushes the configured release branch, validates that exact public commit from a clean external consumer,
 then creates and pushes the annotated tag. The tag starts the GitHub Release
-workflow. Preview every operation without modifying anything with
-`make publish VERSION=v0.8.0 PUBLISH_FLAGS=--dry-run`. Use
+workflow. Untracked files outside `.plans/` are included unless ignored.
+Staged plan edits block publication. If the branch or release inputs change
+during qualification, the script stops before publishing them. On cancellation
+or a failed check it restores untouched release notes and README pins. Use
 `PUBLISH_FLAGS="--yes --skip-checks"` only when automating a release whose local
 and external-consumer qualification already passed for the exact content.
 When GoReleaser is not installed globally and `GORELEASER` is not set, the
@@ -452,11 +477,13 @@ resolved machine-readable policy without loading or analyzing packages;
 
 Use `solidlint policy -format=agent ./...` to inspect [architecture policy](docs/architecture.md), including named layers, interface ownership and allowed methods.
 
-Architecture package lists are intentionally opt-in. Composition roots are
+Architecture package lists are optional. Composition roots are
 excluded from implementation-coupling and DIP layer/wiring/leak findings
-because wiring concrete implementations is their responsibility. When
-`logic_packages` or `implementation_packages` are unset, architecture-aware DIP
-checks no-op; `SOLID-D/concrete-dependency` continues to work without config.
+because wiring concrete implementations is their responsibility.
+`SOLID-D/layer-import` needs either named layers or both `logic_packages`
+and `implementation_packages`. `SOLID-D/interface-contract` needs `contracts`.
+When upgrading from v0.8.0, review existing policy files for newly enforced
+boundaries. Use `disabled_checks` to defer a specific rule.
 
 Run `make precision` to execute the reproducible positive/negative corpus
 gate before enabling a rule by default.
@@ -538,7 +565,7 @@ destination: ./.bin
 plugins:
   - module: github.com/ExtroNovosib/solidify
     import: github.com/ExtroNovosib/solidify/plugin/solidlint
-    version: v0.8.0
+    version: v1.0.0
 ```
 
 Enable the module plugin in `.golangci.yml`:
@@ -573,13 +600,21 @@ it with exactly the same Go 1.26.x toolchain, CGO setting, and overlapping
 dependency graph as the host. Releases never distribute host-specific `.so`
 files.
 
-Build the compatibility plugin from a Solidify checkout:
+Build the compatibility plugin from a Solidify checkout with the same Go
+toolchain used to install the stock host. The Make target uses the pinned
+host's module versions and checksums for the shared object in a temporary
+directory. The CLI and module plugin keep the repository dependency graph.
 
 ```sh
 make plugin
-# equivalent to:
-go build -tags plugin -buildmode=plugin -o bin/solidlint.so ./cmd/solidlint-golangci
+# On Linux, build the host and verify that it reports the violation fixture.
+make plugin-go-e2e
 ```
+
+The module and shared-plugin tests run their fixture linters with private
+temporary directories and lint caches. Each expects exit 1 and the
+`SOLID-I/fat-interface` diagnostic. A host startup or locking error fails
+the test.
 
 Compatibility plugin settings use GolangCI-Lint v2 syntax:
 
@@ -600,9 +635,10 @@ linters:
 ```
 
 Run `solidlint doctor -profile=all` to inspect plugin coverage from the
-current registry. Six of seven stable checks run in the plugins.
-`SOLID-O/type-dispatch` requires the standalone CLI. Every OCP check,
-`SOLID-L/nil-embedded-interface`, and the other six DIP checks remain CLI-only
+current registry. Six of nine stable checks run in the plugins.
+`SOLID-O/type-dispatch`, `SOLID-D/layer-import` and `SOLID-D/interface-contract`
+require the standalone CLI. Every OCP check,
+`SOLID-L/nil-embedded-interface`, and all DIP checks except concrete dependency remain CLI-only
 program correlations. Plugins do not load baselines or CLI architecture
 configuration, and they always use the default naming conventions
 (`srp.orchestrator_suffixes`, `isp.wiring_aggregate_suffixes`, and the `dip`
@@ -630,4 +666,4 @@ parameter checks require a complete package type graph.
 Baseline v5 is the canonical write format, while v4 remains readable for an
 explicit annotated migration. Legacy YAML and rule-ID aliases remain rejected.
 
-The [Tunnel server calibration](docs/calibration/tunnel-server.md) provides an exhaustive reviewed-site manifest, positive/corrected controls and a read-only live comparison. Its four new contract checks are experimental; the default stable profile remains seven checks.
+The [Tunnel server calibration](docs/calibration/tunnel-server.md) provides an exhaustive reviewed-site manifest, positive/corrected controls and a read-only live comparison. Its four contract checks remain experimental.

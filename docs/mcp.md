@@ -54,17 +54,20 @@ scope, warnings and verdict.
 
 ## State, bounds and trust
 
-- A process owns one [incremental session](incremental.md). It checks policy
-  and source inputs on subsequent scans. The findings cache is disabled.
-  Each new `changed` or `new` review replaces the previous handle. A handle
-  expires after observed input changes, movement of its Git revision or a
-  process restart. Saved files remain historical evidence and are read afresh.
-- Run one tool at a time per process. While busy, the server answers pings and
-  [cancellation notifications](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)
-  and rejects overlapping calls. Cancellation is cooperative. A synchronous
-  package load, analysis or Git operation can finish before the server becomes
-  available again. A cancelled call sends no result if cancellation arrives
-  before the response is committed.
+- A process accepts four concurrent tool calls. Each scan has exclusive use
+  of an [incremental session](incremental.md). Later calls can reuse idle
+  sessions after checking policy and source inputs. The findings cache is
+  disabled. A fifth simultaneous call receives a busy error. Use distinct
+  request IDs and match replies by ID since completion order can vary.
+- The latest successfully delivered `changed` or `new` review owns the live
+  handle. Use it before requesting a replacement. It expires on observed
+  input changes, movement of its Git revision or restart. Saved reports are
+  read afresh. Cancelled and oversized replies leave the previous handle intact.
+- Pings and [cancellation notifications](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation)
+  remain available. Cancellation applies to the specified request and
+  propagates to Go package loading. In-process analysis and Git operations
+  may still take time to finish. A request cancelled before response commit
+  sends no reply.
 - Requests are limited to 64 KiB and complete response lines to 1 MiB,
   including the JSON text copy. Oversized results produce an explicit error.
   Select a declaration, use a saved report for individual findings, or run the

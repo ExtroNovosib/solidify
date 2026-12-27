@@ -2,13 +2,15 @@
 
 ## Product contract
 
-- Maturity: **experimental**. Enable this check explicitly or select the all profile. The default severity is warning.
+- Maturity: **stable**. The default severity is warning. The check emits no findings without `architecture.contracts`.
 - Analysis modes: requires complete types for the owner. Syntax mode cannot verify a contract. Auto mode omits owners with incomplete types.
 - Surfaces: standalone CLI only. Neither GolangCI-Lint plugin loads architecture policy.
 
 Each [architecture contract](../../architecture.md) names an exact owner import path, interface and allowlist of method names. Solidlint checks the resolved method set, including embedded interfaces. It reports each unauthorized method on the contract declaration. A type alias to another package's named interface reports the resolved owner. Replacing the interface with another kind of type or removing it from a loaded owner also violates the contract. A missing declaration is reported on the package name.
 
 ## Examples
+
+Evaluation case `stable-interface-contract` uses [the orders policy](../../../testdata/evaluation/architecture/policy.yml). The [positive fixture](../../../testdata/evaluation/architecture/positive/orders.go) embeds `io.ReadCloser`, adding an unauthorized `Close`. The [boundary fixture](../../../testdata/evaluation/architecture/negative/orders.go) embeds `io.Reader` and exactly matches the allowlist.
 
 For an owner of `example.com/orders`, an interface named `Reader` and `allowed_methods: [Read]` this change requires review.
 

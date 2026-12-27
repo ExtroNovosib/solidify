@@ -11,7 +11,6 @@ import (
 )
 
 const architecturePolicyYAML = `
-enabled_checks: [SOLID-D/layer-import, SOLID-D/interface-contract]
 architecture:
   logic_packages: [example.com/clifixture]
   composition_roots: [example.com/clifixture/dep]
@@ -57,6 +56,11 @@ func TestArchitecturePolicyCommand(t *testing.T) {
 	result = captureInvocation(t, []string{"check", "-cache=false", dir})
 	if result.code != 1 || !strings.Contains(result.stdout, "SOLID-D/layer-import") || !strings.Contains(result.stdout, "SOLID-D/interface-contract") {
 		t.Fatal(result)
+	}
+	writeCLIModule(t, dir, "disabled_checks: [SOLID-D/interface-contract]\n"+architecturePolicyYAML)
+	result = captureInvocation(t, []string{"check", "-cache=false", dir})
+	if result.code != 1 || !strings.Contains(result.stdout, "SOLID-D/layer-import") || strings.Contains(result.stdout, "SOLID-D/interface-contract") {
+		t.Fatalf("disabled contract affected the layer check: %+v", result)
 	}
 	result = captureInvocation(t, []string{"policy", "-cache=false", "-format=agent", "-limit=1", dir})
 	if result.code != 2 {

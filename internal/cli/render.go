@@ -20,7 +20,7 @@ func renderIssues(result analysisResult, options checkOptions, profile analyzer.
 		return renderAgent(os.Stdout, issues, result.stats, agentDisplay{
 			groups: result.index.Groups, workspace: result.workspace, mode: options.analysis, scope: reviewScope(options, result.warnings), report: options.agentOut,
 			failLevel: analyzer.Severity(options.failLevel), fail: options.fail,
-			summary: options.summary, limit: options.limit, maxBytes: options.maxBytes,
+			detail: options.agentDetail, summary: options.summary, limit: options.limit, maxBytes: options.maxBytes,
 			compared: options.newFrom != "", existing: result.totals.AfterBaseline - len(issues),
 		})
 	case "github":

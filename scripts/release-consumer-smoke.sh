@@ -16,8 +16,11 @@ cleanup() {
 	chmod -R u+w "$work_dir" 2>/dev/null || true
 	rm -rf "$work_dir"
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
+export GOWORK=off
+export CDPATH=''
 export GOBIN="$work_dir/bin"
 export GOCACHE="$work_dir/go-build"
 export GOMODCACHE="$work_dir/go-mod"
@@ -25,11 +28,13 @@ export GOPROXY="${GOPROXY:-https://proxy.golang.org,direct}"
 
 mkdir -p "$GOBIN" "$work_dir/consumer"
 
+cd "$work_dir"
+resolved=$(go list -m -f '{{.Version}}' "$module@$version")
 go install "$command@$version"
 
-installed_version="$($GOBIN/solidlint -version)"
-if [ "$installed_version" = "dev" ] || [ -z "$installed_version" ]; then
-	echo "go install produced a binary without module version metadata" >&2
+installed_version=$("$GOBIN/solidlint" -version)
+if [ -z "$resolved" ] || [ "$installed_version" != "$resolved" ]; then
+	echo "solidlint -version = $installed_version, want $resolved for $version" >&2
 	exit 1
 fi
 case "$version" in
@@ -75,6 +80,7 @@ EOF
 	"$GOBIN/solidlint" config schema -format=json >"$work_dir/config-schema.json"
 	"$GOBIN/solidlint" stats -format=json ./... >"$work_dir/stats.json"
 	"$GOBIN/solidlint" baseline init -baseline .solidlint-baseline.json -baseline-reason "Reviewed external smoke debt" -baseline-owner release-smoke ./...
+	"$GOBIN/solidlint" check -baseline=.solidlint-baseline.json ./...
 )
 grep -q 'SOLID-I/fat-interface' "$work_dir/cli.json"
 grep -q '"version": 5' "$work_dir/consumer/.solidlint-baseline.json"
@@ -111,13 +117,21 @@ EOF
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 custom -v
 )
 
-if (
-	cd "$work_dir/consumer"
-	"$GOBIN/golangci-lint-solidlint" run ./... >"$work_dir/plugin.log" 2>&1
-); then
-	echo "custom golangci-lint unexpectedly accepted the violation fixture" >&2
+host="$GOBIN/golangci-lint-solidlint"
+go version -m "$host" >"$work_dir/modules"
+plugin_version=$(awk -v module="$module" '$1 == "dep" && $2 == module && $4 ~ /^h1:/ { print $3 }' "$work_dir/modules")
+if [ "$plugin_version" != "$resolved" ]; then
+	echo "custom golangci-lint linked $module@$plugin_version, want $resolved" >&2
 	exit 1
 fi
-grep -q 'SOLID-I/fat-interface' "$work_dir/plugin.log"
+cd "$work_dir/consumer"
+status=0
+TMPDIR="$work_dir" GOLANGCI_LINT_CACHE="$work_dir/lint-cache" \
+	"$host" run ./... >"$work_dir/plugin.log" 2>&1 || status=$?
+if [ "$status" -ne 1 ] || ! grep -Fq 'SOLID-I/fat-interface' "$work_dir/plugin.log"; then
+	cat "$work_dir/plugin.log" >&2
+	echo "expected a fat-interface violation with exit 1, got exit $status" >&2
+	exit 1
+fi
 
-echo "external consumer smoke passed for $module@$version"
+echo "external consumer smoke passed for $module@$version ($resolved)"

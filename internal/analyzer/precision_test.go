@@ -63,6 +63,7 @@ type stableEvaluationManifest struct {
 type stableEvaluationCase struct {
 	Key           string              `json:"key"`
 	CheckID       CheckID             `json:"checkId"`
+	Policy        string              `json:"policy,omitempty"`
 	Positive      stableEvaluationRef `json:"positive"`
 	Negative      stableEvaluationRef `json:"negative"`
 	Rationale     string              `json:"rationale"`
@@ -70,9 +71,10 @@ type stableEvaluationCase struct {
 }
 
 type stableEvaluationRef struct {
-	Root    string `json:"root"`
-	Path    string `json:"path"`
-	Subject string `json:"subject"`
+	Root     string `json:"root"`
+	Path     string `json:"path"`
+	Subject  string `json:"subject"`
+	Identity string `json:"identity,omitempty"`
 }
 
 type stableEvaluationEdgeCase struct {
@@ -102,7 +104,7 @@ func TestStableEvaluationManifestCoverageAndVerdicts(t *testing.T) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Revision != "stable-v0.2-r2" {
+	if manifest.Revision != "stable-v0.2-r3" {
 		t.Fatalf("manifest revision = %q", manifest.Revision)
 	}
 	stable := map[CheckID]bool{}
@@ -113,7 +115,7 @@ func TestStableEvaluationManifestCoverageAndVerdicts(t *testing.T) {
 		}
 	}
 	seen := map[CheckID]bool{}
-	loaded := map[string][]Issue{}
+	loaded := map[[2]string][]Issue{}
 	for _, testCase := range manifest.Cases {
 		if seen[testCase.CheckID] {
 			t.Fatalf("duplicate manifest check %s", testCase.CheckID)
@@ -132,10 +134,14 @@ func TestStableEvaluationManifestCoverageAndVerdicts(t *testing.T) {
 		if !strings.Contains(string(document), testCase.Key) {
 			t.Fatalf("%s does not link evaluation case %s", testCase.Documentation, testCase.Key)
 		}
-		positive := loadManifestIssues(t, repositoryRoot, testCase.Positive.Root, loaded)
+		positive := loadManifestIssues(t, repositoryRoot, testCase.Positive.Root, testCase.Policy, loaded)
+		if testCase.Policy != "" && (testCase.Positive.Identity == "" || len(issuesWithCheck(positive, testCase.CheckID)) != 1) {
+			t.Fatalf("policy case %s must have one identified finding: %v", testCase.Key, positive)
+		}
 		matched := false
 		for _, issue := range positive {
-			if issue.Check == testCase.CheckID && issue.PortablePath() == testCase.Positive.Path && issue.Subject == testCase.Positive.Subject {
+			if issue.Check == testCase.CheckID && issue.PortablePath() == testCase.Positive.Path && issue.Subject == testCase.Positive.Subject &&
+				(testCase.Positive.Identity == "" || issue.Identity == testCase.Positive.Identity) {
 				matched = true
 				break
 			}
@@ -143,7 +149,7 @@ func TestStableEvaluationManifestCoverageAndVerdicts(t *testing.T) {
 		if !matched {
 			t.Fatalf("positive case %s missing %s at %s subject %s: %v", testCase.Key, testCase.CheckID, testCase.Positive.Path, testCase.Positive.Subject, positive)
 		}
-		negative := loadManifestIssues(t, repositoryRoot, testCase.Negative.Root, loaded)
+		negative := loadManifestIssues(t, repositoryRoot, testCase.Negative.Root, testCase.Policy, loaded)
 		if got := len(issuesWithCheck(negative, testCase.CheckID)); got != 0 {
 			t.Fatalf("negative case %s emitted %d %s findings: %v", testCase.Key, got, testCase.CheckID, negative)
 		}
@@ -167,7 +173,7 @@ func TestStableEvaluationEdgeStyles(t *testing.T) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.Revision != "stable-v0.2-r2" {
+	if manifest.Revision != "stable-v0.2-r3" {
 		t.Fatalf("manifest revision = %q", manifest.Revision)
 	}
 	wantStyles := []string{"embedding", "generics", "adapter", "generated", "platform-specific"}
@@ -246,9 +252,10 @@ func sortedStringKeys(values map[string]bool) []string {
 	return keys
 }
 
-func loadManifestIssues(t *testing.T, repositoryRoot, relativeRoot string, loaded map[string][]Issue) []Issue {
+func loadManifestIssues(t *testing.T, repositoryRoot, relativeRoot, policy string, loaded map[[2]string][]Issue) []Issue {
 	t.Helper()
-	if issues, ok := loaded[relativeRoot]; ok {
+	key := [2]string{relativeRoot, policy}
+	if issues, ok := loaded[key]; ok {
 		return issues
 	}
 	root := filepath.Join(repositoryRoot, filepath.FromSlash(relativeRoot))
@@ -257,8 +264,25 @@ func loadManifestIssues(t *testing.T, repositoryRoot, relativeRoot string, loade
 		t.Fatal(err)
 	}
 	cfg := DefaultConfig()
+	cfg.Profile = ProfileStable
 	cfg.CacheEnabled = false
-	issues := Run(packages, cfg, allRulesEnabled())
-	loaded[relativeRoot] = issues
+	if policy != "" {
+		file, err := LoadFileConfig(filepath.Join(repositoryRoot, filepath.FromSlash(policy)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.ArchitectureLayers = file.ArchitectureLayers
+		cfg.ArchitectureContracts = file.ArchitectureContracts
+	}
+	issues, stats := RunPlan(packages, cfg, sessionPlan(t, cfg))
+	if policy != "" {
+		coverage := coverageByCheck(t, stats)
+		for _, id := range []CheckID{CheckDIPLayerImport, CheckDIPInterfaceContract} {
+			if got := coverage[id]; got.Status != "complete" {
+				t.Fatalf("%s with %s did not exercise %s: %+v", relativeRoot, policy, id, got)
+			}
+		}
+	}
+	loaded[key] = issues
 	return issues
 }

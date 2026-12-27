@@ -24,7 +24,7 @@ The verifier checks four configurations.
 
 | Lane | Scope and purpose |
 | --- | --- |
-| Existing config + stable | Normal default behavior; seven stable checks. Experimental omissions remain explicit. |
+| Existing config + stable | Default CLI selection, including both policy checks when configured. Experimental omissions remain explicit. |
 | Existing config + all | Typed contract checks, ordinary consumer/dependency findings, receiver smells and enum clusters. |
 | [Combined ISP and wiring policy](../../testdata/calibration/tunnel-server.yml) | Uses `isp.consumer_packages` and `isp.execution_methods: [TryClaimRuleUse]` for CP-16 while keeping `architecture.logic_packages` focused on the mixed root Tunnel package for CP-11. Explicit composition roots and the configured detail imports account for runtime-owned transport signatures. |
 | Application HTTP policy | Configures the four reviewed application imports under real application logic; proves both layer-import and transport-leak absence for status/Header-only uses. |

@@ -145,7 +145,7 @@ func completeCheckMetadata(checks []Check) []Check {
 		CheckSRPLargeType: true, CheckSRPDataClump: true,
 		CheckOCPTypeDispatch: true, CheckISPFatInterface: true,
 		CheckISPUsageRatio: true, CheckISPStubImplementation: true,
-		CheckDIPConcreteDependency: true,
+		CheckDIPConcreteDependency: true, CheckDIPLayerImport: true, CheckDIPInterfaceContract: true,
 	}
 	equivalent := map[CheckID]bool{
 		CheckSRPComplexFunction: true, CheckOCPImplementationCoupling: true,

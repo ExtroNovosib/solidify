@@ -4,7 +4,7 @@ A constructor requires a broader interface than the narrower consumer field it s
 
 ## Product contract
 
-- Maturity: **experimental**. Select `profile: all` or explicitly enable this check; the stable profile remains seven checks.
+- Maturity: **experimental**. Select `profile: all` or explicitly enable this check.
 - Analysis modes: types required; withheld in syntax and incomplete-auto packages.
 - Surfaces: standalone CLI, module plugin, and matched-ABI Go plugin.
 - Evidence records the owned contract or method sets and related positions. Existing JSON v3 and SARIF formats are preserved.

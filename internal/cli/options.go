@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -19,6 +20,8 @@ var legacyThresholdFlags = []string{
 }
 
 type checkOptions struct {
+	simulation             *simulationInput
+	ctx                    context.Context
 	relationships, capture bool
 	workflowFlags
 	explicitTargets                                bool

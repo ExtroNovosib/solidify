@@ -19,7 +19,7 @@ type relationshipDecl struct {
 	obj             types.Object
 	owner           *relationshipDecl
 	stub            string
-	reassigned      bool
+	bindings        map[types.Object]ast.Expr
 	contracts       []*relationshipDecl
 	boundaryChecked map[Rule]bool
 	stubGroup       *FindingGroup
@@ -214,6 +214,7 @@ func (b *relationshipScan) inspect(d *relationshipDecl) {
 		if d.owner != nil {
 			_, d.stub = stubStatement(n.Body, d.pkg.info)
 		}
+		d.collectBindings(n.Body)
 		ast.Inspect(n.Body, func(node ast.Node) bool {
 			switch e := node.(type) {
 			case *ast.CallExpr:
@@ -230,16 +231,6 @@ func (b *relationshipScan) inspect(d *relationshipDecl) {
 			case *ast.AssignStmt:
 				for _, lhs := range e.Lhs {
 					b.write(d, lhs)
-					if id, ok := lhs.(*ast.Ident); ok {
-						for param := range sig.Params().Variables() {
-							if param == d.pkg.info.ObjectOf(id) {
-								if _, ok := param.Type().Underlying().(*types.Interface); ok {
-									d.reassigned = true
-									b.limit("Calls through reassigned interface parameters are unresolved.")
-								}
-							}
-						}
-					}
 				}
 			case *ast.IncDecStmt:
 				b.write(d, e.X)
@@ -264,6 +255,12 @@ func relationshipSignature(fn *types.Func) string {
 func (b *relationshipScan) call(d *relationshipDecl, call *ast.CallExpr, sig *types.Signature) {
 	info := d.pkg.info
 	fn, ok := typeutil.Callee(info, call).(*types.Func)
+	if !ok {
+		// Only immutable aliases of ordinary functions have the same arguments.
+		if id, simple := d.origin(call.Fun).(*ast.Ident); simple {
+			fn, ok = info.ObjectOf(id).(*types.Func)
+		}
+	}
 	if !ok {
 		if _, indirect := info.TypeOf(call.Fun).(*types.Signature); indirect && !info.Types[call.Fun].IsBuiltin() {
 			b.limit("Indirect calls through function values are unresolved.")
@@ -317,7 +314,7 @@ func (b *relationshipScan) call(d *relationshipDecl, call *ast.CallExpr, sig *ty
 		return
 	}
 	param := -1
-	if id, ok := ast.Unparen(e.X).(*ast.Ident); ok {
+	if id, ok := d.origin(e.X).(*ast.Ident); ok {
 		for i := 0; i < sig.Params().Len(); i++ {
 			if info.ObjectOf(id) == sig.Params().At(i) {
 				param = i

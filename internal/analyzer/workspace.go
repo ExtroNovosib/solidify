@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"go/ast"
@@ -53,7 +54,24 @@ func LoadWorkspaceForRun(paths []string, includeTests bool, mode string, plan Ex
 // Load returns a fresh set of package records for the complete, unfiltered
 // workspace. Only long-lived callers keep a session between scans.
 func (s *WorkspaceSession) Load(paths []string, cfg Config, plan ExecutionPlan, timings *Timings) ([]*packageFiles, []string, error) {
+	return s.LoadContext(context.Background(), paths, cfg, plan, timings, nil)
+}
+
+// LoadContext lets clients stop an in-flight Go package load. Private
+// environments require one-shot loading so no shared session can mix inputs.
+func (s *WorkspaceSession) LoadContext(ctx context.Context, paths []string, cfg Config, plan ExecutionPlan, timings *Timings, env []string) ([]*packageFiles, []string, error) {
+	if env != nil {
+		s = nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	req := workspaceLoadRequirements(cfg.AnalysisMode, plan)
+	req.ctx = ctx
+	req.env = env
 	if timings != nil {
 		req.hashNanos = new(atomic.Int64)
 		started := time.Now()
@@ -72,6 +90,8 @@ func (s *WorkspaceSession) Load(paths []string, cfg Config, plan ExecutionPlan, 
 }
 
 type workspaceRequirements struct {
+	env            []string
+	ctx            context.Context
 	digests        *sync.Map
 	hashNanos      *atomic.Int64
 	sizes          *types.Sizes
@@ -105,9 +125,23 @@ func loadWorkspace(paths []string, includeTests bool, requirements workspaceRequ
 		return nil, nil, err
 	}
 	loaded, err := loadWorkspacePackages(paths, includeTests, requirements, patterns)
+	if requirements.ctx != nil && requirements.ctx.Err() != nil {
+		return nil, nil, requirements.ctx.Err()
+	}
+	var typeFailures []string
+	if err == nil {
+		typeFailures, err = collectWorkspaceLoadErrors(loaded, requirements)
+	}
 	if err != nil {
 		if requirements.mode == analysisModeAuto && requirements.needsTypeInfo {
-			pkgs, _, fallbackErr := loadWorkspace(paths, includeTests, workspaceLoadRequirements(syntaxAnalysisMode, ExecutionPlan{}))
+			// A retry can relax type requirements, but must keep the original
+			// workspace environment, cancellation and source digest tracking.
+			fallback := requirements
+			fallback.mode, fallback.needsTypeInfo, fallback.sizes = syntaxAnalysisMode, false, nil
+			pkgs, _, fallbackErr := loadWorkspace(paths, includeTests, fallback)
+			if requirements.ctx != nil && requirements.ctx.Err() != nil {
+				return nil, nil, requirements.ctx.Err()
+			}
 			if fallbackErr == nil {
 				return pkgs, []string{fmt.Sprintf("type resolution incomplete (%s); ran syntax-capable checks", compactLoadError(err))}, nil
 			}
@@ -116,19 +150,6 @@ func loadWorkspace(paths []string, includeTests bool, requirements workspaceRequ
 			return nil, nil, fmt.Errorf("type analysis failed:\n%w", err)
 		}
 		return nil, nil, err
-	}
-	typeFailures, hardErr := collectWorkspaceLoadErrors(loaded, requirements)
-	if hardErr != nil {
-		if requirements.mode == analysisModeAuto && requirements.needsTypeInfo {
-			pkgs, _, fallbackErr := loadWorkspace(paths, includeTests, workspaceLoadRequirements(syntaxAnalysisMode, ExecutionPlan{}))
-			if fallbackErr == nil {
-				return pkgs, []string{fmt.Sprintf("type resolution incomplete (%s); ran syntax-capable checks", compactLoadError(hardErr))}, nil
-			}
-		}
-		if requirements.strictTypeInfo {
-			return nil, nil, fmt.Errorf("type analysis failed:\n%w", hardErr)
-		}
-		return nil, nil, hardErr
 	}
 	selected := selectLoadedPackages(loaded, includeTests)
 	if requirements.sizes != nil && len(loaded) > 0 {
@@ -155,11 +176,13 @@ func loadWorkspace(paths []string, includeTests bool, requirements workspaceRequ
 
 func loadWorkspacePackages(paths []string, includeTests bool, requirements workspaceRequirements, patterns []string) ([]*packages.Package, error) {
 	cfg := &packages.Config{
+		Context:    requirements.ctx,
 		Mode:       workspacePackagesLoadModeForRequirements(includeTests, requirements),
 		Tests:      includeTests,
 		Dir:        workspaceDir(paths),
 		BuildFlags: []string{"-e"},
 	}
+	cfg.Env = requirements.env
 	if requirements.digests != nil {
 		cfg.ParseFile = func(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
 			file, err := parser.ParseFile(fset, filename, src, parser.AllErrors|parser.ParseComments)

@@ -247,10 +247,9 @@ func missingArchitectureRequirement(id CheckID, cfg Config) string {
 			return "architecture.contracts must be configured"
 		}
 	case CheckDIPLayerImport:
-		if len(cfg.ArchitectureLayers) > 0 {
-			return ""
+		if len(cfg.ArchitectureLayers) == 0 && !dipArchitectureEnabled(cfg) {
+			return "configure architecture.layers or both architecture.logic_packages and architecture.implementation_packages"
 		}
-		fallthrough
 	case CheckOCPImplementationCoupling, CheckDIPHiddenConstruction, CheckDIPWiringOutsideRoot:
 		if !hasLogicPackages || !hasImplementationPackages {
 			return "architecture.logic_packages and architecture.implementation_packages must both be configured"

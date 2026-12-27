@@ -1,5 +1,5 @@
 {
-  "revision": "stable-v0.2-r2",
+  "revision": "stable-v0.2-r3",
   "cases": [
     {
       "key": "stable-large-type",
@@ -112,6 +112,42 @@
       },
       "rationale": "A constructor accepts a behavioral concrete type from another package; the negative dependency is same-package and intentionally ignored.",
       "documentation": "docs/checks/SOLID-D/concrete-dependency.md"
+    },
+    {
+      "key": "stable-layer-import",
+      "checkId": "SOLID-D/layer-import",
+      "policy": "testdata/evaluation/architecture/policy.yml",
+      "positive": {
+        "root": "testdata/evaluation/architecture/positive",
+        "path": "orders.go",
+        "subject": "example.com/orders.example.com/orders",
+        "identity": "layer-import;from=example.com/orders;to=net/http"
+      },
+      "negative": {
+        "root": "testdata/evaluation/architecture/negative",
+        "path": "orders.go",
+        "subject": "example.com/orders.example.com/orders"
+      },
+      "rationale": "An exact layer ban catches even a constant from net/http. The boundary imports a subpackage that only depends on net/http transitively.",
+      "documentation": "docs/checks/SOLID-D/layer-import.md"
+    },
+    {
+      "key": "stable-interface-contract",
+      "checkId": "SOLID-D/interface-contract",
+      "policy": "testdata/evaluation/architecture/policy.yml",
+      "positive": {
+        "root": "testdata/evaluation/architecture/positive",
+        "path": "orders.go",
+        "subject": "example.com/orders.Reader",
+        "identity": "interface-contract;interface=example.com/orders.Reader;kind=unauthorized-method;methods=Close"
+      },
+      "negative": {
+        "root": "testdata/evaluation/architecture/negative",
+        "path": "orders.go",
+        "subject": "example.com/orders.Reader"
+      },
+      "rationale": "The reader inherits an unauthorized Close from io.ReadCloser. Embedding only io.Reader exactly satisfies the same allowlist.",
+      "documentation": "docs/checks/SOLID-D/interface-contract.md"
     }
   ],
   "edgeStyles": [

@@ -1,0 +1,2 @@
+# Keep gofmt inputs, fixtures and shell scripts identical on every runner.
+* text=auto eol=lf

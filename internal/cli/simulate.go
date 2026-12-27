@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,8 +14,24 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ExtroNovosib/solidify/internal/analyzer"
 	"github.com/ExtroNovosib/solidify/internal/report"
 )
+
+// Keep process-wide Go settings unchanged. Pin the toolchain that loaded
+// the original and disable external drivers and module downloads in copies.
+type simulationInput struct {
+	settings  map[string]string
+	work      string
+	workspace analyzer.ReviewWorkspace
+}
+
+func (s *simulationInput) environment() []string {
+	if s == nil {
+		return nil
+	}
+	return append(os.Environ(), "GOWORK="+s.work, "GOTOOLCHAIN="+s.settings["GOVERSION"], "GOPROXY=off", "GONOPROXY=none", "GOVCS=*:off", "GOPACKAGESDRIVER=off")
+}
 
 type simulation struct {
 	Candidate string               `json:"candidate"`
@@ -61,37 +76,41 @@ func simulate(ctx context.Context, p checkPolicy, build BuildInfo, before report
 	if err != nil {
 		return nil, err
 	}
+	settings, err := goBuildSettings(root)
+	if err != nil {
+		return nil, err
+	}
+	layout, err := discoverSimulation(ctx, root, settings["GOWORK"])
+	if err != nil {
+		return nil, err
+	}
+	p.options.ctx = ctx
+	p.options.simulation = &simulationInput{settings: settings, work: "off"}
 	// Copy once, including local edits. No Git operations or project scripts.
 	temp, err := os.MkdirTemp("", "solidlint-simulate-*")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(temp) }()
-	if rel, e := filepath.Rel(root, temp); e == nil && filepath.IsLocal(rel) {
-		return nil, errors.New("temporary directory inside simulation root")
-	}
 	base := filepath.Join(temp, "original")
-	if err = copySimulation(ctx, root, base); err != nil {
+	if err = layout.copy(ctx, base); err != nil {
 		return nil, err
 	}
-	if err = validateSimulationInputs(ctx, base); err != nil {
+	verify := filepath.Join(temp, "validation")
+	if err = copySimulation(ctx, base, verify); err != nil {
 		return nil, err
 	}
-	clone, err := simulationPolicy(p, root, base)
-	if err != nil {
-		return nil, err
-	}
-	copied, err := captureSnapshot(clone, build)
+	copied, err := layout.capture(ctx, p, verify, build)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reproduce starting inputs in isolation: %w", err)
 	}
 	if err = matchStartingPoint(before, copied); err != nil {
 		return nil, err
 	}
-	return simulateAlternatives(ctx, base, temp, root, p, build, before)
+	return layout.simulateAlternatives(ctx, base, temp, p, build, before)
 }
 
-func simulateAlternatives(ctx context.Context, base, temp, root string, p checkPolicy, build BuildInfo, before report.Snapshot) ([]simulation, error) {
+func (l simulationLayout) simulateAlternatives(ctx context.Context, base, temp string, p checkPolicy, build BuildInfo, before report.Snapshot) ([]simulation, error) {
 	var outcomes []simulation
 	for n, file := range p.options.candidates {
 		if err := ctx.Err(); err != nil {
@@ -99,7 +118,7 @@ func simulateAlternatives(ctx context.Context, base, temp, root string, p checkP
 		}
 		dir := filepath.Join(temp, fmt.Sprintf("candidate-%d", n))
 		outcome := simulation{Candidate: file}
-		v, e := simulateOne(ctx, base, dir, file, p, root, build, before)
+		v, e := l.simulateOne(ctx, base, dir, file, p, build, before)
 		if e != nil {
 			outcome.Error = e.Error()
 		} else {
@@ -121,6 +140,9 @@ func simulationRoot(target string) (string, error) {
 		return "", err
 	}
 	for {
+		if _, e := os.Stat(filepath.Join(root, "go.work")); e == nil && os.Getenv("GOWORK") != "off" {
+			break
+		}
 		if info, e := os.Lstat(filepath.Join(root, "go.mod")); e == nil && info.Mode().IsRegular() {
 			break
 		}
@@ -133,9 +155,6 @@ func simulationRoot(target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if work := settings["GOWORK"]; work != "" && work != "off" {
-		return "", errors.New("use a self-contained module for simulation, external GOWORK is unsupported")
-	}
 	for _, flag := range []string{"-overlay", "-toolexec", "-modfile"} {
 		if strings.Contains(settings["GOFLAGS"], flag) {
 			return "", fmt.Errorf("simulation does not support %s", flag)
@@ -144,37 +163,35 @@ func simulationRoot(target string) (string, error) {
 	return root, nil
 }
 
-// Ask Go to parse the copied manifest without resolving or fetching modules.
-// Relative replacements have to exist inside each independent candidate.
-func validateSimulationInputs(ctx context.Context, dir string) error {
-	cmd := exec.CommandContext(ctx, "go", "mod", "edit", "-json")
-	cmd.Dir = dir
-	data, err := cmd.Output()
+func (l simulationLayout) capture(ctx context.Context, p checkPolicy, dir string, build BuildInfo) (report.Snapshot, error) {
+	var empty report.Snapshot
+	deps := map[string]string{}
+	if err := l.bind(dir, deps); err != nil {
+		return empty, err
+	}
+	sums, err := l.prepare(ctx, dir)
 	if err != nil {
-		return fmt.Errorf("read copied module: %w", err)
+		return empty, err
 	}
-	var module struct {
-		Replace []struct {
-			New struct{ Path, Version string }
+	clone, err := simulationPolicy(p, l.anchor, dir)
+	if err != nil {
+		return empty, err
+	}
+
+	if l.work != "" {
+		clone.options.simulation.work = l.mapped(dir, l.work)
+	}
+	s, err := captureSnapshot(clone, build)
+	if err != nil {
+		return empty, err
+	}
+	maps.Copy(s.Sources, deps)
+	for key, sum := range s.Sources {
+		if original := sums[sum]; original != "" && isModuleManifest(key) {
+			s.Sources[key] = original
 		}
 	}
-	if err := json.Unmarshal(data, &module); err != nil {
-		return err
-	}
-	for _, replacement := range module.Replace {
-		if replacement.New.Version != "" {
-			continue
-		}
-		path := replacement.New.Path
-		if !filepath.IsLocal(path) {
-			return fmt.Errorf("replacement %q outside simulation root", path)
-		}
-		info, err := os.Stat(filepath.Join(dir, path, "go.mod"))
-		if err != nil || !info.Mode().IsRegular() {
-			return fmt.Errorf("missing local replacement %q", path)
-		}
-	}
-	return nil
+	return s, nil
 }
 
 func simulationPolicy(p checkPolicy, root, dir string) (checkPolicy, error) {
@@ -192,28 +209,31 @@ func simulationPolicy(p checkPolicy, root, dir string) (checkPolicy, error) {
 	return p, nil
 }
 
-func simulateOne(ctx context.Context, base, dir, file string, p checkPolicy, root string, build BuildInfo, before report.Snapshot) (report.Verification, error) {
+func (l simulationLayout) simulateOne(ctx context.Context, base, dir, file string, p checkPolicy, build BuildInfo, before report.Snapshot) (report.Verification, error) {
 	var empty report.Verification
 	if err := copySimulation(ctx, base, dir); err != nil {
 		return empty, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	touched := map[string]bool{}
-	if err := applyCandidate(dir, file, touched); err != nil {
+	if err := applyCandidate(l.mapped(dir, l.root), file, touched); err != nil {
 		return empty, err
 	}
-	candidate, err := simulationPolicy(p, root, dir)
-	if err != nil {
-		return empty, err
-	}
-	after, err := captureSnapshot(candidate, build)
+
+	after, err := l.capture(ctx, p, dir, build)
 	if err != nil {
 		return empty, err
 	}
 	after.Review.Targets = before.Review.Targets
 	v, err := compareSnapshots(before, after, "")
 	for _, name := range slices.Sorted(maps.Keys(touched)) {
-		if before.Sources[name] == "" && after.Sources[name] == "" {
+		key := p.options.simulation.workspace.SourceKey(filepath.Join(l.mapped(dir, l.root), name))
+		if isModuleManifest(name) {
+			v.Reasons = append(v.Reasons, "module inputs changed: "+name)
+			if v.Verdict == "PASS" {
+				v.Verdict = "REVIEW_REQUIRED"
+			}
+		} else if before.Sources[key] == "" && after.Sources[key] == "" {
 			v.Reasons = append(v.Reasons, "patch touches unanalyzed source: "+name)
 			if v.Verdict == "PASS" {
 				v.Verdict = "REVIEW_REQUIRED"
@@ -248,9 +268,6 @@ func copySimulation(ctx context.Context, root, dst string) error {
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("unsupported symlink or special file %q", rel)
 		}
-		if d.Name() == "go.work" {
-			return fmt.Errorf("use a self-contained module, found workspace %q", rel)
-		}
 		return copySimulationFile(path, name)
 	})
 }
@@ -273,8 +290,11 @@ func copySimulationFile(path, name string) error {
 	return closeErr
 }
 
-// A conservative subset of unified diffs. The only permitted destinations
-// are regular Go files in the newly created private copy.
+func isModuleManifest(path string) bool {
+	return filepath.Base(path) == "go.mod" || filepath.Base(path) == "go.sum"
+}
+
+// A conservative subset of unified diffs in a newly created private copy.
 func candidateName(header string) (string, error) {
 	path := strings.SplitN(header, "\t", 2)[0]
 	if path == "/dev/null" {
@@ -283,7 +303,7 @@ func candidateName(header string) (string, error) {
 	if strings.HasPrefix(path, "a/") || strings.HasPrefix(path, "b/") {
 		path = path[2:]
 	}
-	if !filepath.IsLocal(path) || filepath.ToSlash(filepath.Clean(path)) != path || !strings.HasSuffix(path, ".go") || strings.ContainsAny(path, "\\:\x00") || strings.Contains("/"+strings.ToLower(path)+"/", "/.git/") {
+	if !filepath.IsLocal(path) || filepath.ToSlash(filepath.Clean(path)) != path || (!strings.HasSuffix(path, ".go") && !isModuleManifest(path)) || strings.ContainsAny(path, "\\:\x00") || strings.Contains("/"+strings.ToLower(path)+"/", "/.git/") {
 		return "", fmt.Errorf("unsupported patch path %q", path)
 	}
 	return path, nil

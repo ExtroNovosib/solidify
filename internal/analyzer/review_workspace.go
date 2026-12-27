@@ -51,6 +51,11 @@ func (w ReviewWorkspace) Path(name string) string {
 	return fingerprintPath(w.root, file)
 }
 
+// SourceKey matches a physical file to its key in the review source map.
+func (w ReviewWorkspace) SourceKey(path string) string {
+	return w.Path(PortablePath(w.root, path))
+}
+
 // ReviewSources uses the same file universe as the loader. Files excluded
 // before a check ran are marked separately from genuinely absent sources.
 func (w ReviewWorkspace) ReviewSources(pkgs []*packageFiles, cfg Config) (map[string]string, error) {
@@ -60,7 +65,7 @@ func (w ReviewWorkspace) ReviewSources(pkgs []*packageFiles, cfg Config) (map[st
 		dirs[p.dir] = true
 		for _, file := range p.files {
 			path := p.fset.PositionFor(file.Pos(), false).Filename
-			name := w.Path(PortablePath(w.root, path))
+			name := w.SourceKey(path)
 			if p.generated[file] || fileExcluded(p, file, cfg.ExcludedFiles) {
 				name = "excluded:" + name
 			}
@@ -107,7 +112,7 @@ func (w ReviewWorkspace) markOmittedSources(dir string, sources map[string]strin
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		name := w.Path(PortablePath(w.root, path))
+		name := w.SourceKey(path)
 		if sources[name] != "" || sources["excluded:"+name] != "" {
 			continue
 		}

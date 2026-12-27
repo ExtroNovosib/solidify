@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -67,10 +68,17 @@ linters:
 
 	command := exec.Command(filepath.Join(binDir, "solidlint-golangci-e2e"), "run", "./...")
 	command.Dir = consumer
-	command.Env = append(os.Environ(), "GOCACHE="+filepath.Join(work, "consumer-go-build"))
+	// golangci-lint puts its process lock in os.TempDir. Keep the fixture's
+	// lock and caches private even when other checkouts are running lint.
+	command.Env = append(os.Environ(),
+		"TMPDIR="+work, "TEMP="+work, "TMP="+work,
+		"GOCACHE="+filepath.Join(work, "consumer-go-build"),
+		"GOLANGCI_LINT_CACHE="+filepath.Join(work, "consumer-lint-cache"),
+	)
 	output, err := command.CombinedOutput()
-	if err == nil {
-		t.Fatalf("custom golangci-lint unexpectedly accepted violation fixture:\n%s", output)
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("expected custom golangci-lint violation exit 1, got %v:\n%s", err, output)
 	}
 	if !strings.Contains(string(output), "SOLID-I/fat-interface") {
 		t.Fatalf("custom golangci-lint did not report selected check:\n%s", output)
@@ -87,16 +95,31 @@ func TestGoPluginGateContract(t *testing.T) {
 	}
 
 	content := string(makefile)
-	start := strings.Index(content, "plugin-go-e2e: $(BUILD_DIR)")
-	end := strings.Index(content, "\nplugin-go-e2e-contract:")
-	if start < 0 || end < 0 || end <= start {
-		t.Fatal("plugin-go-e2e recipe boundaries are missing")
+	if makeVariableValue(t, content, "GOLANGCI_MODULE") != "github.com/golangci/golangci-lint/v2" ||
+		makeVariableValue(t, content, "GOLANGCI_VERSION") != "v2.12.2" {
+		t.Fatal("shared plugin must use the pinned host")
 	}
-	recipe := content[start:end]
+	plugin := makeTargetBlock(t, content, "plugin")
 	for _, required := range []string{
-		"CGO_ENABLED=1 $(GO) build $(GOFLAGS) -tags plugin -buildmode=plugin -o $(PLUGIN) ./cmd/solidlint-golangci",
-		"CGO_ENABLED=1 GOBIN=$(CURDIR)/$(BUILD_DIR) $(GO) install $(GOFLAGS) github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2",
+		"CGO_ENABLED=1 GOWORK=off",
+		"$(GO) mod download $(GOLANGCI_MODULE)@$(GOLANGCI_VERSION)",
+		"$(GO) list -m -f '{{.Dir}}' $(GOLANGCI_MODULE)@$(GOLANGCI_VERSION)",
+		`cat "$$host/go.mod" > "$$work/plugin.mod"`,
+		`cp "$$host/go.sum" "$$work/plugin.sum"`,
+		`$(GO) build $(GOFLAGS) -mod=readonly -modfile="$$work/plugin.mod" -tags plugin -buildmode=plugin -o $(PLUGIN) ./cmd/solidlint-golangci`,
+	} {
+		if !strings.Contains(plugin, required) {
+			t.Fatalf("shared plugin must build with the host graph, missing %q:\n%s", required, plugin)
+		}
+	}
+	recipe := makeTargetBlock(t, content, "plugin-go-e2e")
+	for _, required := range []string{
+		"set -e;",
+		"$(MAKE) plugin;",
+		"CGO_ENABLED=1 GOBIN=$(CURDIR)/$(BUILD_DIR) $(GO) install $(GOFLAGS) $(GOLANGCI_MODULE)/cmd/golangci-lint@$(GOLANGCI_VERSION)",
+		`TMPDIR="$$work" GOLANGCI_LINT_CACHE="$$work/lint-cache"`,
 		"$(CURDIR)/$(PLUGIN_HOST) run -c $(CURDIR)/.golangci-go-plugin.yml ./...",
+		"|| status=$$?",
 		"if [ \"$$status\" -ne 1 ]",
 		"grep -q 'SOLID-I/fat-interface' $(PLUGIN_GO_E2E_LOG)",
 	} {

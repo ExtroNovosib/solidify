@@ -206,7 +206,7 @@ func TestStatsUsesExecutionPlanCounters(t *testing.T) {
 	if err := json.Unmarshal([]byte(result.stdout), &stats); err != nil {
 		t.Fatal(err)
 	}
-	if stats.PlanIdentity == "" || len(stats.SelectedChecks) != 7 || len(stats.Groups) == 0 {
+	if stats.PlanIdentity == "" || len(stats.SelectedChecks) != 9 || len(stats.Groups) == 0 {
 		t.Fatalf("stats = %+v", stats)
 	}
 	for _, group := range stats.Groups {
@@ -360,7 +360,7 @@ func TestDiscoveredConfigNoticeNamesEffectiveProfile(t *testing.T) {
 	}
 	stable := t.TempDir()
 	writeCLIModule(t, stable, "fail_level: error\n")
-	if result := captureInvocation(t, []string{"check", "-cache=false", "-fail=false", stable}); !strings.Contains(result.stderr, "; profile=stable checks=7\n") {
+	if result := captureInvocation(t, []string{"check", "-cache=false", "-fail=false", stable}); !strings.Contains(result.stderr, "; profile=stable checks=9\n") {
 		t.Fatalf("stable discovered notice = %q", result.stderr)
 	}
 }

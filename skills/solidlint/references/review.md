@@ -26,6 +26,8 @@ solidlint check -format=agent -agent-out="$reports/review.json" -limit=5 -max-by
 solidlint check -format=agent -agent-out="$reports/affected.json" -limit=5 -changed-from=HEAD ./...
 ```
 
+When help lists `-agent-detail`, start with the default index for a saved report. Use `-agent-detail=message` for inline diagnostics or `-agent-detail=advice` when reviewing multiple remediation suggestions. For one finding use offline explanation. Byte limits constrain stdout. Token counts depend on the tokenizer.
+
 Set `ref` to a displayed hexadecimal reference from the chosen scan and use its matching file. Summary and display limits leave the saved results intact. If a prefix is ambiguous, use more digits from that report's full fingerprint (8–64 digits total). Offline lookup needs no checkout, paths or scan flags.
 
 ```sh
@@ -45,7 +47,7 @@ solidlint impact -from=HEAD ./...
 solidlint snapshot -out="$reports/before.json" ./...
 ```
 
-For alternative Go-only diffs against that starting state, run simulation **before editing** in a self-contained module. Each patch is independent. After the actual edit, verify the same selection. Use an optional `-focus` with a fingerprint from the snapshot to require resolution while still checking the whole scope.
+Run simulation **before editing**. Supply independent patches relative to the module root, or to the directory containing the active `go.work` on builds with workspace support. Use the same explicit module targets throughout. Check the installed version before using Git renames, local replacements or manifest changes. A changed module manifest requires review. After the actual edit, verify the same selection. Use an optional `-focus` with a fingerprint from the snapshot to require resolution while still checking the whole scope.
 
 ```sh
 solidlint simulate -before="$reports/before.json" -candidate=split.patch -candidate=inject.patch ./...

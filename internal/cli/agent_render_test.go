@@ -21,7 +21,7 @@ func renderAgentForTest(t *testing.T, issues []analyzer.Issue, stats analyzer.Ex
 }
 
 func TestAgentDisplayBudget(t *testing.T) {
-	cfg := agentDisplay{mode: "auto", scope: "all", report: "r\n\x1b.json", fail: true, failLevel: analyzer.SeverityWarning, limit: -1, maxBytes: -1}
+	cfg := agentDisplay{mode: "auto", scope: "all", detail: "message", report: "r\n\x1b.json", fail: true, failLevel: analyzer.SeverityWarning, limit: -1, maxBytes: -1}
 	issues := []analyzer.Issue{
 		{Severity: analyzer.SeverityNote, Check: analyzer.CheckSRPLargeType, Pos: token.Position{Filename: "a.go"}, Message: "note"},
 		{Severity: analyzer.SeverityWarning, Check: analyzer.CheckSRPLargeType, Pos: token.Position{Filename: "z\n.go"}, Message: "日本語\r\n\x1b[31m\u202e"},

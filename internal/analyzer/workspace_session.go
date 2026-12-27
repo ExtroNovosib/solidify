@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"go/ast"
@@ -59,7 +60,7 @@ func (s *WorkspaceSession) refresh(paths []string, cfg Config, plan ExecutionPla
 	}
 	pkgs, warnings, err := loadWorkspace(paths, cfg.IncludeTests, req)
 	if err == nil && len(warnings) == 0 && files != nil && (!req.needsTypeInfo || s.sizes != nil) &&
-		key.inputs.current() && reusableWorkspace(pkgs, key, files, req.needsTypeInfo) {
+		key.inputs.current() && reusableWorkspace(req.ctx, pkgs, key, files, req.needsTypeInfo) {
 		s.key, s.files, s.packages = key, files, copyPackageRecords(pkgs)
 	}
 	return pkgs, warnings, err
@@ -143,7 +144,7 @@ func (s *WorkspaceSession) scan(key workspaceKey, req workspaceRequirements) (ma
 	return files, edits
 }
 
-func reusableWorkspace(pkgs []*packageFiles, key workspaceKey, files map[string]string, typed bool) bool {
+func reusableWorkspace(ctx context.Context, pkgs []*packageFiles, key workspaceKey, files map[string]string, typed bool) bool {
 	loaded := workspacePackagePaths(pkgs)
 	for _, pkg := range pkgs {
 		if key.inputs.controls[pkg.moduleGoMod] == "" || pkg.fset != pkgs[0].fset ||
@@ -164,17 +165,18 @@ func reusableWorkspace(pkgs []*packageFiles, key workspaceKey, files map[string]
 			}
 		}
 	}
-	return len(pkgs) != 0 && (!typed || len(key.inputs.roots) == 1 || closedSessionGraph(key, loaded))
+	return len(pkgs) != 0 && (!typed || len(key.inputs.roots) == 1 || closedSessionGraph(ctx, key, loaded))
 }
 
 // A local module can import a selected package and itself be imported by
 // another selected package. Export data can omit implementation-only imports.
 // Check the complete metadata graph once before retaining such a workspace.
 // No dependency syntax or type data is requested by this check.
-func closedSessionGraph(key workspaceKey, selected map[string]bool) bool {
+func closedSessionGraph(ctx context.Context, key workspaceKey, selected map[string]bool) bool {
 	config := &packages.Config{
-		Dir:  key.inputs.root,
-		Mode: packages.NeedName | packages.NeedImports | packages.NeedDeps,
+		Context: ctx,
+		Dir:     key.inputs.root,
+		Mode:    packages.NeedName | packages.NeedImports | packages.NeedDeps,
 	}
 	roots, err := packages.Load(config, strings.Split(key.patterns, "\x00")...)
 	if err != nil || len(roots) == 0 {

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v1.0.0
+
+### Upgrading from v0.8.0
+
+- The [v1 compatibility contract](docs/compatibility.md) covers CLI behavior, configuration, stable checks, reports, baselines, MCP and plugin settings. JSON v3, fingerprint v4, SARIF 2.1.0 and baseline v5 remain compatible.
+- The stable CLI now selects nine checks. `SOLID-D/layer-import` and `SOLID-D/interface-contract` enforce existing policies by default. Run `solidlint check -fail=false ./...` and review the [upgrade guidance](docs/architecture.md#upgrading-from-v080) before enforcing an existing policy. Projects without those policies retain the seven checks that work without configuration.
+- Saved agent reviews default to a compact index. Use `-agent-detail=message` for descriptions or `-agent-detail=advice` for the previous expanded rows. Offline explanation still reads v0.8.0 reviews. Recreate verification snapshots after changing builds.
+
+### Analysis and integrations
+
+- Build the compatibility Go plugin against the pinned golangci-lint host's dependency graph. Isolate both plugin tests from unrelated linter locks.
+- Preserve the private workspace and cancellation settings when auto analysis retries in syntax mode. Handle raw HTTP import paths and multiple aliases in layer checks.
+- Follow typed interface arguments through bounded call chains, aliases and simple constructor returns in impact and verification.
+- Simulate Git renames and edits to module manifests in private copies of modules, workspaces and local replacements.
+- Serve up to four concurrent MCP tool calls with isolated incremental sessions and cancellable package loading.
+
+### Release checks
+
+- Keep text files in LF format on Windows checkouts so Go formatting checks and fixtures match the other platforms.
+- Replay upgrades from v0.8.0 against the packaged CLI. Verify the contents, checksums, target metadata and SPDX inventory of all six archives.
+- Exclude local plans from release staging and stop if the branch or release inputs change during qualification. Verify the installed CLI and plugin module versions and require the expected violation exit.
+- Measure review tokens and record host load and performance regressions in the workflow evaluation runner.
+
 ## v0.8.0
 
 - Add compact agent output with severity ordering, coverage summaries and independent row and byte limits.

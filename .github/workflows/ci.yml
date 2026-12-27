@@ -59,3 +59,4 @@ jobs:
       - uses: anchore/sbom-action/download-syft@v0
       - uses: goreleaser/goreleaser-action@v7
         with: {distribution: goreleaser, version: v2.17.1, args: "release --snapshot --clean"}
+      - run: make verify-release

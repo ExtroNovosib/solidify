@@ -185,3 +185,24 @@ func TestAgentImportPathAndMultipleModules(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentProgressiveDetail(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "findings.json")
+	args := []string{"check", "-format=agent", "-agent-out", out, "-fail=false", "./testdata/violations"}
+	run := func(detail string) string {
+		t.Helper()
+		return invokeCode(t, 0, append(args, "-agent-detail="+detail)...).stdout
+	}
+	index := invokeCode(t, 0, args...).stdout
+	message, advice := run("message"), run("advice")
+	if index != run("index") || len(index) >= len(message) || len(message) >= len(advice) || strings.Contains(message, " advice=") || !strings.Contains(advice, " advice=") {
+		t.Fatalf("unexpected agent output: %s / %s / %s", index, message, advice)
+	}
+	for _, f := range readReview(t, out).Findings {
+		if !strings.Contains(index, f.Fingerprint[:8]) {
+			t.Fatal("index lost a lookup")
+		}
+	}
+	invokeCode(t, 2, append(args, "-agent-detail=bad")...)
+	invokeCode(t, 2, "check", "-agent-detail=index")
+}

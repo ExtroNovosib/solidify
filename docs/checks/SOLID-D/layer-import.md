@@ -1,12 +1,10 @@
 # SOLID-D/layer-import
 
-Heuristic check for **layer import** smells in Go code.
-
-Example: scan the package directory and review the reported evidence before suppressing with `//solidify:ignore SOLID-D/layer-import reason`.
+Reports a direct import that crosses a configured package boundary. The finding points to an import declaration and names the importing package and its dependency.
 
 ## Product contract
 
-- Maturity: **experimental**. Experimental checks require `profile: all`, `-profile=all`, or explicit `enabled_checks`.
+- Maturity: **stable**. The check needs a named layer or both logic and implementation package lists. Without either policy it emits no findings.
 - Analysis modes: equivalent in syntax, auto, and types modes.
 - Surfaces: standalone CLI only because the check performs program correlation.
 - Evidence names the matched source construct; metrics record measured values, configured thresholds, and comparators. Fingerprints use the check ID, portable path, subject, and identity, never the message or measured counts.
@@ -16,15 +14,13 @@ Example: scan the package directory and review the reported evidence before supp
 
 ## Examples
 
-```go
-// Positive: the focused positive fixture for SOLID-D/layer-import crosses the documented signal.
-// Clean: its boundary and clean counterexamples remain at or below the signal.
-```
+Evaluation case `stable-layer-import` uses [the orders policy](../../../testdata/evaluation/architecture/policy.yml). Its layer forbids exactly `net/http`.
 
-The analyzer corpus contains the executable positive, boundary, and clean examples. Run `go test ./internal/analyzer -count=1` and `make precision` after changing detection behavior.
+- Positive: [the orders package](../../../testdata/evaluation/architecture/positive/orders.go) imports `net/http` for `http.StatusOK`. The explicit restriction covers constants.
+- Clean: [the boundary case](../../../testdata/evaluation/architecture/negative/orders.go) imports `net/http/httptest`. An exact pattern covers neither that subpackage nor its transitive imports. Use `net/http/**` to cover the whole tree.
 
 ## Limitations and remediation
 
-This is an explainable heuristic, not proof of a design defect. Review generated code, DTOs, composition roots, adapters, thin wrappers, and framework contracts before refactoring. Prefer a behavior-preserving extraction or narrower consumer-owned abstraction. Solidlint does not advertise generic suppression insertion as an automatic or safe source fix. For intentional debt, add a reason-bearing `//solidify:ignore SOLID-D/layer-import ...` manually or use an annotated baseline v5 entry with review context. Configure canonical snake_case thresholds where the check exposes them, and use exact IDs in `disabled_checks`, severity overrides, suppressions, and baselines.
+Check the layer assignment before moving code. If a dependency belongs to an adapter, move the import there and wire it at the composition root. For intentional debt, add a reason-bearing `//solidlint:ignore SOLID-D/layer-import ...` on the reported import or use an annotated baseline v5 entry.
 
-For `net/http`, status constants, `Header` value manipulation and `CanonicalHeaderKey` alone do not impose a transport execution contract. The import remains eligible when it uses request/response types, clients, handlers or other behavioral symbols. Unknown/dot imports remain conservative. Explicit architecture configuration still determines logic packages and implementation packages. Mixed runtime packages should use a targeted wiring lane; transport-owned signatures are not application ports.
+Under the logic-package policy, `net/http` status constants, `Header` value manipulation and `CanonicalHeaderKey` alone do not trigger a finding. The check considers every alias, including imports written with raw string literals. Any use of request or response types, clients or handlers still counts. Dot and blank imports remain conservative. A named layer's explicit ban always applies.

@@ -300,3 +300,72 @@ func TestMCPSessions(t *testing.T) {
 	args["reportId"] = other["reportId"]
 	b.call(t, "get_finding", args)
 }
+
+func TestMCPConcurrentCancellation(t *testing.T) {
+	var out bytes.Buffer
+	running := make(chan struct{}, 2)
+	release := make(chan struct{})
+	server := mcpServer{capacity: 2, out: &out, call: func(ctx context.Context, _ string, _ map[string]string) (any, error) {
+		running <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return mcpObject{"done": true}, nil
+		}
+	}}
+	for _, id := range []string{"1", "2", "3"} {
+		server.start(mcpMessage{ID: json.RawMessage(id), Params: json.RawMessage(`{"name":"get_architecture_context"}`)})
+	}
+	for range 2 {
+		select {
+		case <-running:
+		case <-time.After(5 * time.Second):
+			close(release)
+			t.Fatal("calls did not overlap")
+		}
+	}
+	server.notify(mcpMessage{Method: "notifications/cancelled", Params: json.RawMessage(`{"requestId":1}`)})
+	close(release)
+	server.done.Wait()
+	got := out.String()
+	if strings.Contains(got, `"id":1`) || !strings.Contains(got, `"id":2`) || !strings.Contains(got, `"id":3`) || !strings.Contains(got, "workspace busy") || !strings.Contains(got, "done") {
+		t.Fatal(got)
+	}
+}
+
+func TestMCPPipelinedScans(t *testing.T) {
+	dir := mcpFixture(t)
+	client := startMCP(t, dir)
+	pending := map[int]string{}
+	for _, name := range []string{"Port", "Service", "Port", "Service"} {
+		client.id++
+		pending[client.id] = name
+		params := mcpObject{"name": "get_architecture_context", "arguments": mcpObject{"kind": "symbol", "name": name}}
+		if err := json.NewEncoder(client.in).Encode(mcpObject{"jsonrpc": "2.0", "id": client.id, "method": "tools/call", "params": params}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for len(pending) > 0 {
+		data, err := client.out.ReadBytes('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frame struct {
+			ID     int
+			Result struct {
+				StructuredContent struct {
+					Index struct{ Symbols []struct{ Name string } }
+				}
+			}
+		}
+		if err = json.Unmarshal(data, &frame); err != nil {
+			t.Fatal(err)
+		}
+		symbols := frame.Result.StructuredContent.Index.Symbols
+		if len(symbols) != 1 || symbols[0].Name != pending[frame.ID] {
+			t.Fatalf("incorrect response %.450s", data)
+		}
+		delete(pending, frame.ID)
+	}
+}

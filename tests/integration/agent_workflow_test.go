@@ -273,7 +273,7 @@ func checkAgentMatrix(t *testing.T, base agentScan) {
 		}
 	}
 	stable := measureAgent(t, 1, "stable", "types", "-cache=false")
-	if len(stable.stats.SelectedChecks) != 7 || len(base.stats.SelectedChecks) != 34 {
+	if len(stable.stats.SelectedChecks) != 9 || len(base.stats.SelectedChecks) != 34 {
 		t.Fatal("unexpected profile selection")
 	}
 	agentWrite(t, "broken.go", "package violations\nimport _ \"tempmod/absent\"\n")

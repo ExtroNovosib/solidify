@@ -44,6 +44,7 @@ func TestCIWorkflowContract(t *testing.T) {
 		"  cancel-in-progress: true",
 		"go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2",
 		"bash scripts/action_test.sh",
+		"make verify-release",
 		"make check-fast GOLANGCI_LINT=golangci-lint",
 		"golang.org/x/vuln/cmd/govulncheck@v1.7.0",
 		"github/codeql-action/upload-sarif@v3",

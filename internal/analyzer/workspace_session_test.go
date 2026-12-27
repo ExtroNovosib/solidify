@@ -1,6 +1,8 @@
 package analyzer
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,6 +35,28 @@ func sessionPlan(t *testing.T, cfg Config) ExecutionPlan {
 		t.Fatal(err)
 	}
 	return plan
+}
+
+func TestWorkspaceAutoFallbackKeepsPrivateEnvironment(t *testing.T) {
+	root := sessionFixture(t)
+	t.Setenv("GOWORK", "off")
+	cfg := DefaultConfig()
+	cfg.AnalysisMode = analysisModeAuto
+	plan := sessionPlan(t, cfg)
+	var session WorkspaceSession
+	// The parent environment loads successfully. A failed private load must
+	// not be able to fall back to that environment or its cached packages.
+	sessionLoad(t, &session, root, cfg)
+	env := append(os.Environ(), "GOWORK="+filepath.Join(root, "missing.work"))
+	pkgs, warnings, err := session.LoadContext(t.Context(), []string{root}, cfg, plan, nil, env)
+	if err == nil || len(pkgs) != 0 || !strings.Contains(err.Error(), "missing.work") {
+		t.Fatalf("private load returned %d packages, warnings %v, error %v", len(pkgs), warnings, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := session.LoadContext(ctx, []string{root}, cfg, plan, nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled load returned %v", err)
+	}
 }
 
 func sessionLoad(t *testing.T, s *WorkspaceSession, root string, cfg Config) []*packageFiles {

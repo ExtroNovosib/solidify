@@ -331,7 +331,7 @@ func TestPrintConfigExitsBeforeAnalysis(t *testing.T) {
 	if output.SchemaVersion != 1 {
 		t.Fatalf("schemaVersion = %d, want 1", output.SchemaVersion)
 	}
-	if output.Profile != analyzer.ProfileStable || len(output.EnabledChecks) != 7 {
+	if output.Profile != analyzer.ProfileStable || len(output.EnabledChecks) != 9 {
 		t.Fatalf("resolved profile/checks = %s / %v", output.Profile, output.EnabledChecks)
 	}
 }

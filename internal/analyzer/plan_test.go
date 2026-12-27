@@ -18,12 +18,12 @@ func TestExecutionPlanSchedulesSelectedRunnerGroups(t *testing.T) {
 	wantChecks := []CheckID{
 		CheckSRPLargeType, CheckSRPDataClump, CheckLSPNonExactEOF,
 		CheckISPFatInterface, CheckISPUsageRatio, CheckISPStubImplementation,
-		CheckDIPConcreteDependency,
+		CheckDIPConcreteDependency, CheckDIPLayerImport, CheckDIPInterfaceContract,
 	}
 	if got := plan.SelectedCheckIDs(); !reflect.DeepEqual(got, wantChecks) {
 		t.Fatalf("selected checks = %v, want %v", got, wantChecks)
 	}
-	wantGroups := []string{"srp-package", "lsp-package", "isp-package", "dip-package"}
+	wantGroups := []string{"srp-package", "lsp-package", "isp-package", "dip-package", "dip-program"}
 	groups := plan.Groups()
 	gotGroups := make([]string, len(groups))
 	for index, group := range groups {

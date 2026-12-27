@@ -117,6 +117,13 @@ func captureSnapshot(p checkPolicy, build BuildInfo) (report.Snapshot, error) {
 	r.totals.AfterBaseline = len(r.issues)
 	s.Hidden = append([]report.Disposition{}, r.hidden...)
 	s.Sources, s.Index = r.sources, r.index
+	if p.options.simulation != nil {
+		p.options.simulation.workspace = r.workspace
+	} else {
+		if err = snapshotLayout(r.workspace.Dir, s.Sources); err != nil {
+			return s, err
+		}
+	}
 	s.Review, err = makeAgentReview(p, r, build)
 	return s, err
 }

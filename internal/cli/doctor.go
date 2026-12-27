@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"github.com/ExtroNovosib/solidify/internal/analyzer"
@@ -61,7 +62,7 @@ func runDoctor(args []string, build BuildInfo) int {
 			continue
 		}
 		env.Coverage = append(env.Coverage, c)
-		if c.Status == "configuration-unavailable" {
+		if c.Status == "configuration-unavailable" && warnMissingPolicy(c.Check, policy.config) {
 			env.Warnings = append(env.Warnings, fmt.Sprintf("%s: %s", c.Check, c.Reason))
 		}
 	}
@@ -70,6 +71,18 @@ func runDoctor(args []string, build BuildInfo) int {
 	}
 	printEnvironment(env)
 	return 0
+}
+
+// Optional architecture policies still appear in coverage. Warn when the
+// user asked for a check explicitly or configured only half a boundary.
+func warnMissingPolicy(id analyzer.CheckID, cfg analyzer.Config) bool {
+	if cfg.Profile != analyzer.ProfileStable || slices.Contains(cfg.EnabledChecks, id) {
+		return true
+	}
+	if id == analyzer.CheckDIPLayerImport {
+		return len(cfg.OCPLogicPackages) != 0 || len(cfg.OCPImplementationPackages) != 0
+	}
+	return id != analyzer.CheckDIPInterfaceContract
 }
 
 func printEnvironment(env environmentReport) {

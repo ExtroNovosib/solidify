@@ -140,15 +140,18 @@ func executeAnalysis(policy checkPolicy) (analysisResult, error) {
 	if opts.timings {
 		result.timings = &analyzer.Timings{}
 	}
-	packages, warnings, err := opts.session.Load(opts.paths, policy.config, policy.plan, result.timings)
+	packages, warnings, err := opts.session.LoadContext(opts.ctx, opts.paths, policy.config, policy.plan, result.timings, opts.simulation.environment())
 	if err != nil {
 		return analysisResult{}, err
+	}
+	if opts.ctx != nil && opts.ctx.Err() != nil {
+		return result, opts.ctx.Err()
 	}
 	if err = analyzer.ValidateSuppressions(packages); err != nil {
 		return analysisResult{}, err
 	}
-	collect := opts.agentOut != "" || opts.format == "agent" || opts.capture || opts.relationships
-	if collect {
+	collect := opts.agentOut != "" || opts.agentDetail == "advice" || opts.capture || opts.relationships
+	if collect || opts.format == "agent" {
 		result.workspace = analyzer.DescribeReviewWorkspace(packages, opts.paths)
 		// RunWithOptions removes excluded and generated files in place. Record
 		// their provenance while the original package universe is intact.

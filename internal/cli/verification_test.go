@@ -386,3 +386,77 @@ func TestContextSelectors(t *testing.T) {
 		}
 	}
 }
+
+func TestSimulateModuleLayouts(t *testing.T) {
+	for _, mode := range []string{"relative", "absolute", "workspace", "explicit-workspace"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			t.Setenv("GOWORK", "off")
+			lib := filepath.Join(root, "lib")
+			mod := "module example.com/app\n\ngo 1.26.0\n"
+			patchRoot := ""
+			if strings.HasSuffix(mode, "workspace") {
+				workflowFile(t, "go.work", "go 1.26.0\nuse (\n ./app\n ./lib\n)\n")
+				t.Setenv("GOWORK", "auto")
+				if mode == "explicit-workspace" {
+					t.Setenv("GOWORK", filepath.Join(root, "go.work"))
+				}
+				patchRoot = "app/"
+			} else {
+				path := "../lib"
+				if mode == "absolute" {
+					path = filepath.ToSlash(lib)
+				}
+				mod += "require example.com/lib v0.0.0\nreplace example.com/lib => " + path + "\n"
+			}
+			workflowFile(t, "lib/go.mod", "module example.com/lib\n\ngo 1.24.0\n")
+			workflowFile(t, "lib/lib.go", "package lib\nconst Value=1\n")
+			workflowFile(t, "app/go.mod", mod)
+			src := "package app\nimport \"example.com/lib\"\nconst A=lib.Value\n"
+			workflowFile(t, "app/a.go", src)
+			before := filepath.Join(t.TempDir(), "before.json")
+			invokeCode(t, 0, "snapshot", "-analysis=types", "-out", before, "./app/...")
+			simulatePatch := func(want int, name, body string) string {
+				t.Helper()
+				file := filepath.Join(t.TempDir(), "candidate.diff")
+				workflowFile(t, file, "--- a/"+patchRoot+name+"\n+++ b/"+patchRoot+name+"\n"+body)
+				res := invokeCode(t, want, "simulate", "-analysis=types", "-format=json", "-candidate", file, "-before", before, "./app/...")
+				return res.stdout + res.stderr
+			}
+			edit := "@@ -3 +3 @@\n-const A=lib.Value\n+const A=lib.Value+1\n"
+			simulatePatch(0, "a.go", edit)
+			if got := simulatePatch(1, "go.mod", "@@ -3 +3 @@\n-go 1.26.0\n+go 1.25.0\n"); !strings.Contains(got, "module inputs changed") {
+				t.Fatal(got)
+			}
+			if got := simulatePatch(2, "go.mod", "@@ -3,0 +4 @@\n+replace example.com/other => ../../escape\n"); !strings.Contains(got, "outside copied modules") {
+				t.Fatal(got)
+			}
+			if string(workflowRead(t, "app/go.mod")) != mod || string(workflowRead(t, "app/a.go")) != src {
+				t.Fatal("modified original")
+			}
+			workflowFile(t, "lib/lib.go", "package lib\nconst Value=2\n")
+			if got := simulatePatch(2, "a.go", edit); !strings.Contains(got, "stale snapshot") {
+				t.Fatal(got)
+			}
+		})
+	}
+}
+
+func TestImpactThroughConstructorAndForwarder(t *testing.T) {
+	before := setupBoundary(t)
+	workflowFile(t, "caller.go", `package sample
+ func NewRepository() Repository { return &ReadOnly{} }
+ func Submit(r Repository) error { return UseRepository(r) }
+ func Run() error { return Submit(NewRepository()) }
+ `)
+	for _, v := range []invocationResult{
+		invokeCode(t, 1, "impact", "-from=HEAD", "-format=json", "./..."),
+		invokeCode(t, 1, "verify", "-before", before, "-format=json", "./..."),
+	} {
+		var got report.Verification
+		if json.Unmarshal([]byte(v.stdout), &got) != nil || len(got.Risks) != 1 || len(got.Changes) != 0 || len(got.Risks[0].Evidence) != 5 || !strings.Contains(got.Risks[0].Summary, "NewRepository") {
+			t.Fatal(v.stdout)
+		}
+	}
+}

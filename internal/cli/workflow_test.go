@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -252,10 +253,20 @@ func TestWorkflowSetupAndDoctor(t *testing.T) {
 	invokeCode(t, 2, "init", "-target=xyz", "-dir", dir)
 	diag := invokeCode(t, 0, "doctor", "-format=json", dir)
 	var env environmentReport
-	if err := json.Unmarshal([]byte(diag.stdout), &env); err != nil || len(env.Plugin) != 6 || len(env.CLIOnly) != 1 || env.CLIOnly[0] != analyzer.CheckOCPTypeDispatch {
+	wantCLI := []analyzer.CheckID{analyzer.CheckOCPTypeDispatch, analyzer.CheckDIPLayerImport, analyzer.CheckDIPInterfaceContract}
+	if err := json.Unmarshal([]byte(diag.stdout), &env); err != nil || len(env.Plugin) != 6 || !slices.Equal(env.CLIOnly, wantCLI) || len(env.Warnings) != 0 {
 		t.Fatal(err, diag)
 	}
 	invokeCode(t, 0, "doctor", dir)
+	explicit := invokeCode(t, 0, "doctor", "-enable-checks=SOLID-D/interface-contract", dir)
+	if !strings.Contains(explicit.stdout, "Warning SOLID-D/interface-contract:") {
+		t.Fatal("doctor missed an explicitly enabled contract with no policy", explicit)
+	}
+	writeCLIModule(t, dir, "architecture:\n  logic_packages: [example.com/clifixture]\n")
+	partial := invokeCode(t, 0, "doctor", dir)
+	if !strings.Contains(partial.stdout, "Warning SOLID-D/layer-import: configure architecture.layers or both") {
+		t.Fatal("doctor missed an incomplete layer policy", partial)
+	}
 	workflowFile(t, filepath.Join(dir, ".solidlint.yml"), "profile: stable\n")
 	invokeCode(t, 2, "doctor", dir)
 }

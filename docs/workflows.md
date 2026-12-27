@@ -53,8 +53,9 @@ Its settings are independent of CLI configuration.
 `doctor` resolves the policy and runs a diagnostic scan. It lists the Go and
 optional GolangCI executables, the selected profile, checks available to the
 module plugin, CLI-only checks, incomplete type information and configuration
-warnings. Use `-format=json` for scripts. The stable profile has seven CLI
-checks. Six work in the plugin. `SOLID-O/type-dispatch` needs the CLI.
+warnings. Use `-format=json` for scripts. The stable profile has nine CLI
+checks. Six work in the plugin. Type dispatch, layer imports and interface
+contracts require the CLI. Unconfigured optional policies appear in coverage.
 Missing Go, conflicting configuration or failed analysis exits 2. Advisory
 diagnostics and ordinary findings do not fail this command. Use `-analysis=types`
 to require complete types.
@@ -123,6 +124,9 @@ matching version if you plan to use a reference later.
 | Display option | Behavior |
 |---|---|
 | `-format=agent` | Shows the requested mode, scope, coverage gaps and totals. Rows are ordered by severity, portable location, check ID and fingerprint. |
+| `-agent-detail=index` | Shows reference, severity, location and check ID. Default with `-agent-out`. |
+| `-agent-detail=message` | Adds the diagnostic message. Default without a saved report. |
+| `-agent-detail=advice` | Adds the first related group and guidance when available. This restores the v0.8 row format. |
 | `-limit=N` | Displays at most N complete findings, including zero. The default shows all. |
 | `-summary` | Omits all rows. Use without `-limit`. |
 | `-max-bytes=N` | Limits UTF-8 stdout including newlines. The default has no cap. A budget below the mandatory summary returns exit 2 with the minimum size. |
@@ -190,7 +194,7 @@ may use only `Save` while a read-only implementation stubs both `Save` and
 explanation includes signatures, sites, constraints, exceptions and proposed
 tests. Validate the actual writer and the value passed to it before changing
 a public API. The index is rebuilt on cache hits and only requested by
-these workflows, agent display or a saved agent review.
+these workflows, inline advice or a saved agent review.
 
 **Compare the same inputs.** `snapshot` records a full selection, including
 uncommitted sources, coverage, active policy, build identity, source digests,
@@ -221,29 +225,47 @@ source or binary compatibility.
 files, including untracked Go files. It bypasses the fingerprint-only base
 cache and uses the same verdicts as `verify`. It can find an added caller
 passing a concrete stub to a consumer when `-new-from` correctly reports
-zero new fingerprints. Paths follow one resolved call and one parameter
-use. Forwarded interfaces, reassignment, indirect calls and missing types
-can limit the result. The implementation search stops at 250,000 candidate
+zero new fingerprints. For example, the analyzer follows
+`Submit(NewReader())` through `Submit(r) → Save(r) → r.Write()` when
+the constructor has a single return of a known concrete value. It tracks
+formal parameter positions, immutable local aliases and simple function
+aliases. Calls through fields, reassigned or address-taken variables,
+ambiguous returns and unresolved function values can still be missed.
+Recursive paths stop at a repeated parameter. Traversal is limited to
+eight calls and 100,000 visits per analysis. The implementation search stops at 250,000 candidate
 pairs and reports that limit. Inspect the limitations and coverage alongside
 the verdict. Static comparisons always leave behavior untested.
 
 ### Compare alternatives before editing
 
 Prepare independent unified diffs against the exact captured working tree.
-Run from a self-contained module using a trusted Go toolchain and environment.
+Use a trusted checkout and Go toolchain. Resolve dependencies before simulation.
 
 ```sh
 solidlint simulate -before="$reports/before.json" \
   -candidate=split.patch -candidate=inject.patch -format=json ./...
 ```
 
-Each candidate gets a separate private copy with local edits. Simulation
-accepts creation, modification or deletion of regular Go sources in
-newline-terminated unified diffs up to 16 MiB each. Renames, permission
-changes, symlinks, external or missing replacements, active Go workspaces
-and external package drivers are unsupported. It never runs project tests,
-hooks, generated commands or scripts. Standard Go package loading may
-use the Go build and module caches. A stale snapshot stops the comparison.
+Each candidate starts in a separate private copy with local edits. Supply
+newline-terminated unified diffs up to 16 MiB. Regular Go sources can be
+created, changed, deleted or renamed. Use Git rename metadata, including
+the similarity index and both rename paths. Renames with edits also need
+matching diff headers and hunks. An existing `go.mod` or `go.sum` can be
+edited. Manifest changes require review even when the candidate builds.
+
+For a single module, use patch paths relative to its root. With an active
+`go.work`, use paths relative to the workspace file's directory. Select
+modules explicitly in both commands, for example `./app/... ./lib/...`.
+The private copy includes the declared modules and local replacements,
+including sibling modules and absolute local paths. A snapshot binds the
+workspace files and those modules' Go sources and manifests. Regenerate
+old snapshots before comparing. New replacement destinations must already
+belong to the copied module set.
+
+Simulation rejects symlinks, permission changes, external package drivers
+and missing local replacements. It disables module downloads in the copy
+and uses the original Go version. It never runs project tests, hooks,
+generated commands or scripts. A stale snapshot stops the comparison.
 A patch touching a source outside the selected packages or a disabled test file requires review, even if the rest of the patch passes. Inspect every candidate's error or verdict. Exit 2 takes precedence for
 errors, then 1 for review or regression, then 0 if all pass. Run separate
 behavior tests on the chosen implementation.
@@ -255,8 +277,8 @@ Use the [older workflow](../skills/solidlint/references/review.md#v07-fallback)
 on v0.7. Existing v0.8 review files without groups still support offline
 lookup. Upgrade strict readers to the [bundled schemas](../schemas/README.md)
 before consuming new reports. Recreate snapshots after changing builds.
-The stable profile, JSON v3, fingerprint v4, SARIF and baseline v5 remain
-compatible. The all profile includes one additional experimental check.
+JSON v3, fingerprint v4, SARIF and baseline v5 remain compatible. The
+stable profile now enforces [configured architecture policies](architecture.md#upgrading-from-v080).
 For long-running clients use [MCP over stdio](mcp.md). See the
 [workflow evaluation](evaluations/agent-v1.md) for measured tradeoffs.
 

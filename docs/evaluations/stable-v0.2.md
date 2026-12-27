@@ -1,6 +1,6 @@
 # Stable profile evaluation — v0.2
 
-Manifest revision: `stable-v0.2-r2` in `testdata/evaluation/stable-v0.2.json`.
+Manifest revision `stable-v0.2-r3` in `testdata/evaluation/stable-v0.2.json` includes the [architecture review](architecture.md).
 
 Reproduce the adjudication gate with:
 
@@ -19,8 +19,12 @@ go test ./internal/analyzer -run '^(TestPrecisionCorpus|TestStableEvaluationMani
 | `SOLID-I/usage-ratio` | `stable-usage-ratio` | full three-method consumer | pass |
 | `SOLID-I/stub-implementation` | `stable-stub-implementation` | meaningful implementation | pass |
 | `SOLID-D/concrete-dependency` | `stable-concrete-dependency` | same-package collaborator | pass |
+| `SOLID-D/layer-import` | `stable-layer-import` | exact ban excludes a subpackage | pass |
+| `SOLID-D/interface-contract` | `stable-interface-contract` | embedded method set exactly matches allowlist | pass |
 
 ## Review notes
+
+The verdict harness selects the stable CLI profile. The two policy cases share the [same configuration](../../testdata/evaluation/architecture/policy.yml) for both module roots. They require complete check coverage even when the expected result is empty. The other seven cases use no architecture settings.
 
 - False-positive review: the negative corpus covers numerical boundaries, cohesive repeated inputs, full interface use, meaningful implementations, and same-package concrete construction. None emits its paired stable check.
 - False-negative review: each positive case names the expected check ID, portable path, and subject. The gate fails if that exact finding disappears, moves unexpectedly, or changes identity ownership.

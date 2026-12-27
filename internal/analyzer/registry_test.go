@@ -74,6 +74,7 @@ func TestCheckRegistryProfilesModesAndSurfaces(t *testing.T) {
 		CheckSRPLargeType: true, CheckSRPDataClump: true, CheckOCPTypeDispatch: true,
 		CheckISPFatInterface: true, CheckISPUsageRatio: true,
 		CheckISPStubImplementation: true, CheckDIPConcreteDependency: true,
+		CheckDIPLayerImport: true, CheckDIPInterfaceContract: true,
 	}
 	plugin := map[CheckID]bool{
 		CheckLSPDiscardedRead: true, CheckLSPNoopDeadline: true, CheckISPConstructorRole: true, CheckSRPTransportWorkflow: true,
@@ -107,8 +108,8 @@ func TestCheckRegistryProfilesModesAndSurfaces(t *testing.T) {
 			}
 		}
 	}
-	if stableCount != 7 {
-		t.Fatalf("stable checks = %d, want 7", stableCount)
+	if stableCount != len(stable) {
+		t.Fatalf("stable checks = %d, want %d", stableCount, len(stable))
 	}
 	if pluginCount != 20 {
 		t.Fatalf("plugin checks = %d, want 20", pluginCount)
@@ -123,8 +124,8 @@ func TestResolveCheckSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(SelectedCheckIDs(stable)); got != 7 {
-		t.Fatalf("stable selection = %d checks, want 7", got)
+	if got := len(SelectedCheckIDs(stable)); got != 9 {
+		t.Fatalf("stable selection = %d checks, want 9", got)
 	}
 	calibration, err := ResolveCheckSelection(ProfileCalibration, nil, nil, nil)
 	if err != nil {

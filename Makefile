@@ -16,8 +16,11 @@ PLUGIN := $(BUILD_DIR)/solidlint.so
 PLUGIN_HOST := $(BUILD_DIR)/golangci-lint
 PLUGIN_GO_E2E_LOG := $(BUILD_DIR)/plugin-go-e2e.log
 
-GOLANGCI_LINT ?= $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+GOLANGCI_MODULE := github.com/golangci/golangci-lint/v2
+GOLANGCI_VERSION := v2.12.2
+GOLANGCI_LINT ?= $(GO) run $(GOLANGCI_MODULE)/cmd/golangci-lint@$(GOLANGCI_VERSION)
 GORELEASER ?= goreleaser
+PYTHON ?= python3
 BASELINE ?= .solidlint-baseline.json
 # Self-enforcement scans only the analyzer implementation so deliberate fixture
 # violations remain outside its accepted-debt baseline contract.
@@ -39,8 +42,19 @@ $(BUILD_DIR):
 build: $(BUILD_DIR)
 	$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD) $(COMMAND)
 
+# A Go shared object and its host must agree on every common package.
+# Use the stock host's graph only for this build, retaining our module path
+# (for internal imports) and language version. Keep go.mod and go.sum intact.
 plugin: $(BUILD_DIR)
-	$(GO) build $(GOFLAGS) -tags plugin -buildmode=plugin -o $(PLUGIN) ./cmd/solidlint-golangci
+	@set -eu; export CGO_ENABLED=1 GOWORK=off; \
+		work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+		(cd "$$work" && $(GO) mod download $(GOLANGCI_MODULE)@$(GOLANGCI_VERSION)); \
+		host=$$(cd "$$work" && $(GO) list -m -f '{{.Dir}}' $(GOLANGCI_MODULE)@$(GOLANGCI_VERSION)); \
+		test -n "$$host"; \
+		cat "$$host/go.mod" > "$$work/plugin.mod"; \
+		cp "$$host/go.sum" "$$work/plugin.sum"; \
+		$(GO) mod edit -module="$$($(GO) list -m -f '{{.Path}}')" -go="$$($(GO) list -m -f '{{.GoVersion}}')" "$$work/plugin.mod"; \
+		$(GO) build $(GOFLAGS) -mod=readonly -modfile="$$work/plugin.mod" -tags plugin -buildmode=plugin -o $(PLUGIN) ./cmd/solidlint-golangci
 
 run: report
 
@@ -106,7 +120,7 @@ smoke: build
 	$(BUILD) testdata/clean
 
 precision:
-	$(GO) test ./internal/analyzer -run '^(TestPrecisionCorpus|TestConsumerRoleVerbBoundaries|TestConstructorRoleMultipleStoredFields|TestCheckISPUnusedDependency_CrossPackageFieldTransfers|TestStableEvaluationManifestCoverageAndVerdicts|TestStableEvaluationEdgeStyles|TestTunnel.*)$$' -count=1
+	$(GO) test ./internal/analyzer -run '^(TestPrecisionCorpus|TestConsumerRoleVerbBoundaries|TestConstructorRoleMultipleStoredFields|TestCheckISPUnusedDependency_CrossPackageFieldTransfers|TestStableEvaluationManifestCoverageAndVerdicts|TestStableEvaluationEdgeStyles|TestStableArchitectureRequiresPolicy|TestStableLayerHTTPImportSpellings|TestArchitecture.*|TestTunnel.*)$$' -count=1
 
 cli-e2e: build
 	$(BUILD) -profile=stable -format=json -fail=false ./testdata/violations > $(BUILD_DIR)/stable.json
@@ -118,11 +132,14 @@ plugin-module-e2e:
 
 plugin-go-e2e: $(BUILD_DIR)
 	@if [ "$$(uname -s)" = Linux ]; then \
-		CGO_ENABLED=1 $(GO) build $(GOFLAGS) -tags plugin -buildmode=plugin -o $(PLUGIN) ./cmd/solidlint-golangci; \
-		CGO_ENABLED=1 GOBIN=$(CURDIR)/$(BUILD_DIR) $(GO) install $(GOFLAGS) github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2; \
-		(cd internal/analysisapi/testdata/src/fat && \
-			GOCACHE=$(CURDIR)/.cache/go-build $(CURDIR)/$(PLUGIN_HOST) run -c $(CURDIR)/.golangci-go-plugin.yml ./... > $(CURDIR)/$(PLUGIN_GO_E2E_LOG) 2>&1; \
-			status=$$?; \
+		set -e; \
+		$(MAKE) plugin; \
+		CGO_ENABLED=1 GOBIN=$(CURDIR)/$(BUILD_DIR) $(GO) install $(GOFLAGS) $(GOLANGCI_MODULE)/cmd/golangci-lint@$(GOLANGCI_VERSION); \
+		work=$$(mktemp -d "$(CURDIR)/$(BUILD_DIR)/plugin-check.XXXXXXXX"); trap 'rm -rf "$$work"' EXIT; \
+		(cd internal/analysisapi/testdata/src/fat; \
+			status=0; \
+			TMPDIR="$$work" GOLANGCI_LINT_CACHE="$$work/lint-cache" \
+			GOCACHE=$(CURDIR)/.cache/go-build $(CURDIR)/$(PLUGIN_HOST) run -c $(CURDIR)/.golangci-go-plugin.yml ./... > $(CURDIR)/$(PLUGIN_GO_E2E_LOG) 2>&1 || status=$$?; \
 			if [ "$$status" -eq 0 ]; then \
 				cat $(CURDIR)/$(PLUGIN_GO_E2E_LOG) >&2; \
 				echo "shared plugin host unexpectedly accepted the violation fixture" >&2; \
@@ -160,6 +177,18 @@ release-consumer-smoke:
 
 release-snapshot:
 	@if command -v $(GORELEASER) >/dev/null 2>&1; then $(GORELEASER) release --snapshot --clean; else echo "goreleaser is required for release-snapshot" >&2; exit 1; fi
+	$(MAKE) verify-release
+
+# Test the native archive itself. Build the reference outside the checkout
+# so local replacements, a go.work, or uncommitted changes cannot affect it.
+.PHONY: verify-release
+verify-release:
+	@set -eu; export GOWORK=off; \
+		work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
+		git archive -o "$$work/reference.tar" refs/tags/v0.8.0 go.mod go.sum cmd internal; \
+		tar -xf "$$work/reference.tar" -C "$$work"; \
+		(cd "$$work" && $(GO) build -mod=readonly -trimpath -buildvcs=false -ldflags "-X main.version=v0.8.0" -o reference ./cmd/solidlint); \
+		$(PYTHON) -B scripts/verify-release.py "$$work/reference"
 
 publish-release-test:
 	./scripts/publish-release_test.sh
@@ -178,7 +207,7 @@ version-check: $(BUILD_DIR)
 
 check-fast: fmt-check vet test-unit test-integration lint
 
-check: check-fast test-e2e test-race coverage smoke precision cli-e2e cache-parity sarif-check schema-check plugin-module-e2e plugin-go-e2e-contract test-ownership-contract plugin-go-e2e version-check vulncheck
+check: check-fast test-e2e test-race coverage smoke precision cli-e2e cache-parity sarif-check schema-check plugin-module-e2e plugin-go-e2e-contract test-ownership-contract plugin-go-e2e version-check publish-release-test vulncheck
 
 check-release: check release-snapshot release-consumer-smoke
 
@@ -211,8 +240,9 @@ help:
 	@echo "  sarif-check - validate representative SARIF output through regression tests"
 	@echo "  schema-check - validate CLI JSON output against solidlint-result-v3.schema.json"
 	@echo "  release-consumer-smoke - install a published version and exercise its CLI and GolangCI module plugin"
-	@echo "  release-snapshot - build release archives, checksums, and SBOMs with GoReleaser"
-	@echo "  publish-release-test - verify publishing-script argument validation"
+	@echo "  release-snapshot - build the release archives and run verify-release"
+	@echo "  verify-release - validate dist archives, checksums, SBOMs and native upgrade from v0.8.0"
+	@echo "  publish-release-test - exercise publisher safeguards with a disposable local remote"
 	@echo "  publish - qualify and push VERSION as an immutable release tag"
 	@echo "  version-check - verify linker-injected version reporting surfaces"
 	@echo "  check-fast - run the short formatting, vet, unit, integration, and lint loop"
