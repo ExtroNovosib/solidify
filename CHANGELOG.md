@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.8.0
+
 - Add compact agent output with severity ordering, coverage summaries and independent row and byte limits.
 - Save a versioned review alongside existing reports and explain a unique fingerprint prefix offline.
 - Ship a dedicated solidlint skill with a v0.7 fallback and a Go evaluation corpus for comparing architectural changes.
