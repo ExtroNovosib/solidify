@@ -41,14 +41,16 @@ func resolveRevision(paths []string, ref string) (revision, error) {
 		return revision{}, err
 	}
 	root = strings.TrimRight(root, "\r\n")
-	// Git returns a physical path, whereas os.Getwd may preserve a logical
-	// symlink prefix (notably /tmp on macOS). Keep loader spelling for files.
+	// Git can expand symlinks or Windows short names such as RUNNER~1.
+	// Keep the loader's spelling only when both paths name the same root.
 	if prefix, prefixErr := git(targetDir(paths[0]), nil, "rev-parse", "--show-prefix"); prefixErr == nil {
 		if logical, e := filepath.Abs(targetDir(paths[0])); e == nil {
 			for range strings.FieldsFunc(strings.TrimSpace(prefix), func(r rune) bool { return r == '/' }) {
 				logical = filepath.Dir(logical)
 			}
-			if physical, e := filepath.EvalSymlinks(logical); e == nil && physical == root {
+			gitRoot, gitErr := os.Stat(root)
+			localRoot, localErr := os.Stat(logical)
+			if gitErr == nil && localErr == nil && os.SameFile(gitRoot, localRoot) {
 				root = logical
 			}
 		}

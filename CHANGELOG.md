@@ -12,6 +12,7 @@
 
 ### Analysis and integrations
 
+- Recognize Windows short directory names in Git comparisons and treat a closed output pipe consistently across platforms.
 - Build the compatibility Go plugin against the pinned golangci-lint host's dependency graph. Isolate both plugin tests from unrelated linter locks.
 - Preserve the private workspace and cancellation settings when auto analysis retries in syntax mode. Handle raw HTTP import paths and multiple aliases in layer checks.
 - Follow typed interface arguments through bounded call chains, aliases and simple constructor returns in impact and verification.

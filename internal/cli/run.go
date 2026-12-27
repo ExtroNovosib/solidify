@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -106,6 +107,16 @@ func validFailLevel(level string) bool {
 }
 
 func isBrokenPipe(err error) bool {
+	if runtime.GOOS == "windows" {
+		// WriteFile can report ERROR_NO_DATA while the reader is closing.
+		const (
+			errorBrokenPipe syscall.Errno = 109
+			errorNoData     syscall.Errno = 232
+		)
+		if errors.Is(err, errorBrokenPipe) || errors.Is(err, errorNoData) {
+			return true
+		}
+	}
 	return errors.Is(err, syscall.EPIPE)
 }
 

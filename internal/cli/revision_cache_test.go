@@ -24,6 +24,13 @@ func TestBaseRevisionCache(t *testing.T) {
 	}
 	run("init", "-q")
 	commit()
+	rev, err := resolveRevision([]string{filepath.Join(dir, "dep")}, "HEAD")
+	if err != nil || rev.root != dir {
+		t.Fatalf("nested target root = %q, want %q (err %v)", rev.root, dir, err)
+	}
+	if _, err := resolveRevision([]string{dir, cache}, "HEAD"); err == nil || !strings.Contains(err.Error(), "must be within") {
+		t.Fatalf("expected rejection of target outside repository, got %v", err)
+	}
 	check := func(wantCode int, hit bool, flags ...string) {
 		t.Helper()
 		args := []string{"check", "-cache-dir", cache, "-cache-debug", "-new-from=HEAD", dir}

@@ -5,8 +5,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/ExtroNovosib/solidify/internal/analyzer"
@@ -14,6 +16,23 @@ import (
 )
 
 var testBuild = BuildInfo{Version: "dev", Commit: "test", BuildDate: "test"}
+
+func TestBrokenPipeWriteErrors(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{syscall.EPIPE, true},
+		{syscall.Errno(109), runtime.GOOS == "windows"},
+		{syscall.Errno(232), runtime.GOOS == "windows"},
+		{os.ErrPermission, false},
+	} {
+		err := &os.PathError{Op: "write", Path: "|1", Err: tc.err}
+		if got := isBrokenPipe(err); got != tc.want {
+			t.Errorf("isBrokenPipe(%v) = %t, want %t", err, got, tc.want)
+		}
+	}
+}
 
 func run(t *testing.T, args []string) int {
 	t.Helper()
