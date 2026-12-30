@@ -27,10 +27,9 @@ type relationshipDecl struct {
 }
 
 type interfaceUse struct {
-	contract  *relationshipDecl
-	method    *types.Func
-	parameter int
-	site      RelationshipSite
+	contract *relationshipDecl
+	method   *types.Func
+	site     RelationshipSite
 }
 
 type relationshipCall struct {
@@ -83,7 +82,9 @@ func AnalyzeRelationships(pkgs []*packageFiles, cfg Config, issues []Issue, stat
 	}
 	b.linkStubContracts()
 	b.stubPaths()
-	return b.finish()
+	b.finish()
+	b.projectQueries(pkgs)
+	return b.idx
 }
 
 func (b *relationshipScan) limit(reason string) {
@@ -218,7 +219,7 @@ func (b *relationshipScan) inspect(d *relationshipDecl) {
 		ast.Inspect(n.Body, func(node ast.Node) bool {
 			switch e := node.(type) {
 			case *ast.CallExpr:
-				b.call(d, e, sig)
+				b.call(d, e)
 			case *ast.CompositeLit:
 				if target := b.objects[relationshipType(d.pkg.info.TypeOf(e))]; target != nil {
 					site := b.site(d.pkg.fset.Position(e.Pos()), "construction", d.Qualified)
@@ -252,7 +253,7 @@ func relationshipSignature(fn *types.Func) string {
 	return fn.Name() + strings.TrimPrefix(types.TypeString(fn.Type(), func(p *types.Package) string { return p.Name() }), "func")
 }
 
-func (b *relationshipScan) call(d *relationshipDecl, call *ast.CallExpr, sig *types.Signature) {
+func (b *relationshipScan) call(d *relationshipDecl, call *ast.CallExpr) {
 	info := d.pkg.info
 	fn, ok := typeutil.Callee(info, call).(*types.Func)
 	if !ok {
@@ -263,7 +264,7 @@ func (b *relationshipScan) call(d *relationshipDecl, call *ast.CallExpr, sig *ty
 	}
 	if !ok {
 		if _, indirect := info.TypeOf(call.Fun).(*types.Signature); indirect && !info.Types[call.Fun].IsBuiltin() {
-			b.limit("Indirect calls through function values are unresolved.")
+			b.limit("Indirect calls without a uniquely resolved function value may be incomplete.")
 		}
 		return
 	}
@@ -313,20 +314,8 @@ func (b *relationshipScan) call(d *relationshipDecl, call *ast.CallExpr, sig *ty
 		b.limit("Some interface declarations are outside the selected packages.")
 		return
 	}
-	param := -1
-	if id, ok := d.origin(e.X).(*ast.Ident); ok {
-		for i := 0; i < sig.Params().Len(); i++ {
-			if info.ObjectOf(id) == sig.Params().At(i) {
-				param = i
-				break
-			}
-		}
-	}
-	if param < 0 {
-		b.limit("Unresolved receiver flows through fields or local variables are not followed.")
-	}
 	site.Kind = "uses"
-	use := interfaceUse{contract, fn, param, site}
+	use := interfaceUse{contract, fn, site}
 	d.uses = append(d.uses, use)
 	contract.Signatures = append(contract.Signatures, relationshipSignature(fn))
 	d.Signatures = append(d.Signatures, relationshipSignature(fn))

@@ -12,14 +12,32 @@ import (
 // Snapshot records a full selection. A filtered review on its own cannot
 // establish whether diagnostics disappeared through policy changes.
 type Snapshot struct {
-	SchemaVersion  int                        `json:"schemaVersion"`
-	Kind           string                     `json:"kind"`
-	Review         AgentReview                `json:"review"`
-	Sources        map[string]string          `json:"sources"`
-	Thresholds     map[string]int             `json:"thresholds"`
-	BaselineDigest string                     `json:"baselineDigest,omitempty"`
-	Hidden         []Disposition              `json:"hidden"`
-	Index          analyzer.RelationshipIndex `json:"index"`
+	Routines       *[]analyzer.RoutineEvidence `json:"routines,omitempty"`
+	SchemaVersion  int                         `json:"schemaVersion"`
+	Kind           string                      `json:"kind"`
+	Review         AgentReview                 `json:"review"`
+	Sources        map[string]string           `json:"sources"`
+	Thresholds     map[string]int              `json:"thresholds"`
+	BaselineDigest string                      `json:"baselineDigest,omitempty"`
+	Hidden         []Disposition               `json:"hidden"`
+	Index          analyzer.RelationshipIndex  `json:"index"`
+}
+
+// ValidVersion prevents a v1 snapshot from claiming extended evidence and
+// distinguishes an empty v2 analysis from omitted evidence.
+func (s Snapshot) ValidVersion() bool {
+	if s.Routines == nil {
+		return s.SchemaVersion == 1
+	}
+	if s.SchemaVersion != 2 || *s.Routines == nil {
+		return false
+	}
+	for _, r := range *s.Routines {
+		if r.Symbol == "" || !digest(r.Body) || r.Complexity < 1 {
+			return false
+		}
+	}
+	return true
 }
 
 type Disposition struct {
@@ -42,8 +60,8 @@ func ReadSnapshot(r io.Reader) (Snapshot, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return Snapshot{}, errors.New("trailing data after snapshot")
 	}
-	if s.SchemaVersion != 1 || s.Kind != "snapshot" || s.Review.Scope != "full" || s.Sources == nil || s.Thresholds == nil || s.Hidden == nil || s.Index.Groups == nil || s.Index.Risks == nil || s.Index.Symbols == nil {
-		return Snapshot{}, errors.New("expected a full v1 snapshot, not a filtered review")
+	if !s.ValidVersion() || s.Kind != "snapshot" || s.Review.Scope != "full" || s.Sources == nil || s.Thresholds == nil || s.Hidden == nil || s.Index.Groups == nil || s.Index.Risks == nil || s.Index.Symbols == nil {
+		return Snapshot{}, errors.New("expected a full v1 or v2 snapshot, not a filtered review")
 	}
 	if err := s.Review.validate(); err != nil {
 		return Snapshot{}, err

@@ -119,6 +119,7 @@ func applyCheckOverrides(cfg *analyzer.Config, options *checkOptions, fileConfig
 }
 
 type analysisResult struct {
+	routines     []analyzer.RoutineEvidence
 	index        analyzer.RelationshipIndex
 	architecture analyzer.ArchitecturePolicy
 	hidden       []report.Disposition
@@ -165,32 +166,48 @@ func executeAnalysis(policy checkPolicy) (analysisResult, error) {
 	run := result.runOptions(policy, collect, &warnings)
 	issues, stats := analyzer.RunWithOptions(packages, policy.config, policy.plan, run)
 	packages = packages[:len(stats.Packages)]
-	if err = analyzer.FinalizeIssues(issues, "workspace"); err != nil {
-		return analysisResult{}, fmt.Errorf("internal analysis error: %w", err)
+	if err = result.finalizeFindings(policy, issues, stats, warnings); err != nil {
+		return analysisResult{}, err
+	}
+	if collect {
+		result.index = analyzer.AnalyzeRelationships(packages, policy.config, result.issues, stats)
+		result.architecture = analyzer.DescribeArchitecturePolicy(packages, policy.config, policy.plan)
+		if opts.capturedPolicy != nil {
+			*opts.capturedPolicy = result.architecture
+		}
+	}
+	if opts.capture && opts.extended {
+		result.routines, err = analyzer.ReviewRoutines(packages)
+		if err != nil {
+			return analysisResult{}, err
+		}
+	}
+	if opts.details || collect {
+		result.candidates = analyzer.ExtractionCandidates(packages, policy.config, result.issues)
+	}
+	return result, nil
+}
+
+func (r *analysisResult) finalizeFindings(policy checkPolicy, issues []analyzer.Issue, stats analyzer.ExecutionStats, warnings []string) error {
+	if err := analyzer.FinalizeIssues(issues, "workspace"); err != nil {
+		return fmt.Errorf("internal analysis error: %w", err)
 	}
 	analyzer.ApplySeverity(issues, policy.fileConfig.Severities)
-	result.totals.AfterSuppression = len(issues)
-	result.totals.BeforeSuppression += len(issues)
-	if opts.capture {
+	r.totals.AfterSuppression = len(issues)
+	r.totals.BeforeSuppression += len(issues)
+	if policy.options.capture {
 		for _, issue := range issues {
 			if analyzer.Excluded(filepath.ToSlash(issue.Pos.Filename), policy.fileConfig.Excludes) {
-				result.recordHidden(issue, "excluded", "excluded by policy")
+				r.recordHidden(issue, "excluded", "excluded by policy")
 			}
 		}
 	}
 	issues = filterIssues(issues, policy.fileConfig.Excludes)
-	result.totals.AfterExclusions = len(issues)
+	r.totals.AfterExclusions = len(issues)
 	warnings = append(warnings, stats.Warnings...)
-	result.issues, result.stats, result.warnings = issues, stats, warnings
-	result.stats.Warnings = warnings
-	if collect {
-		result.index = analyzer.AnalyzeRelationships(packages, policy.config, issues, stats)
-		result.architecture = analyzer.DescribeArchitecturePolicy(packages, policy.config, policy.plan)
-	}
-	if opts.details || collect {
-		result.candidates = analyzer.ExtractionCandidates(packages, policy.config, issues)
-	}
-	return result, nil
+	r.issues, r.stats, r.warnings = issues, stats, warnings
+	r.stats.Warnings = warnings
+	return nil
 }
 
 func (r *analysisResult) runOptions(policy checkPolicy, collect bool, warnings *[]string) analyzer.RunOptions {

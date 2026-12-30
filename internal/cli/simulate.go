@@ -34,12 +34,20 @@ func (s *simulationInput) environment() []string {
 }
 
 type simulation struct {
+	Files     int                  `json:"files,omitempty"`
 	Candidate string               `json:"candidate"`
 	Error     string               `json:"error,omitempty"`
 	Result    *report.Verification `json:"result,omitempty"`
 }
 
 func runSimulation(p checkPolicy, build BuildInfo, before report.Snapshot) int {
+	if p.options.ranked && p.options.focus != "" {
+		i, err := before.Review.Lookup(p.options.focus)
+		if err != nil {
+			return configUsageError(err.Error())
+		}
+		p.options.focus = before.Review.Findings[i].Fingerprint
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	outcomes, err := simulate(ctx, p, build, before)
@@ -63,7 +71,22 @@ func runSimulation(p checkPolicy, build BuildInfo, before report.Snapshot) int {
 		}
 		printVerification(*o.Result)
 	}
-	if p.options.format == "json" {
+	if p.options.ranked {
+		ranking := rankSimulations(outcomes, p.options.focus)
+		if p.options.format == "json" {
+			if encodeCommandJSON(map[string]any{"schemaVersion": 2, "candidates": outcomes, "ranking": ranking}) != 0 {
+				return 2
+			}
+		} else {
+			for _, c := range ranking.Candidates {
+				fmt.Printf("%d. %q %s\n", c.Rank, c.Candidate, strings.Join(c.Reasons, ", "))
+			}
+			if ranking.Winner != "" {
+				fmt.Printf("Recommended %q\n", ranking.Winner)
+			}
+			fmt.Println(strings.Join(ranking.Reasons, ", "))
+		}
+	} else if p.options.format == "json" {
 		if encodeCommandJSON(map[string]any{"schemaVersion": 1, "candidates": outcomes}) != 0 {
 			return 2
 		}
@@ -118,7 +141,11 @@ func (l simulationLayout) simulateAlternatives(ctx context.Context, base, temp s
 		}
 		dir := filepath.Join(temp, fmt.Sprintf("candidate-%d", n))
 		outcome := simulation{Candidate: file}
-		v, e := l.simulateOne(ctx, base, dir, file, p, build, before)
+		touched := map[string]bool{}
+		v, e := l.simulateOne(ctx, base, dir, file, p, build, before, touched)
+		if p.options.ranked {
+			outcome.Files = len(touched)
+		}
 		if e != nil {
 			outcome.Error = e.Error()
 		} else {
@@ -209,13 +236,12 @@ func simulationPolicy(p checkPolicy, root, dir string) (checkPolicy, error) {
 	return p, nil
 }
 
-func (l simulationLayout) simulateOne(ctx context.Context, base, dir, file string, p checkPolicy, build BuildInfo, before report.Snapshot) (report.Verification, error) {
+func (l simulationLayout) simulateOne(ctx context.Context, base, dir, file string, p checkPolicy, build BuildInfo, before report.Snapshot, touched map[string]bool) (report.Verification, error) {
 	var empty report.Verification
 	if err := copySimulation(ctx, base, dir); err != nil {
 		return empty, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	touched := map[string]bool{}
 	if err := applyCandidate(l.mapped(dir, l.root), file, touched); err != nil {
 		return empty, err
 	}
@@ -225,7 +251,7 @@ func (l simulationLayout) simulateOne(ctx context.Context, base, dir, file strin
 		return empty, err
 	}
 	after.Review.Targets = before.Review.Targets
-	v, err := compareSnapshots(before, after, "")
+	v, err := compareSnapshots(before, after, p.options.focus)
 	for _, name := range slices.Sorted(maps.Keys(touched)) {
 		key := p.options.simulation.workspace.SourceKey(filepath.Join(l.mapped(dir, l.root), name))
 		if isModuleManifest(name) {

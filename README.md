@@ -39,7 +39,7 @@ interfaces, migration from v0.8.0 and the release checks.
 and CI automation so upgrades remain deliberate:
 
 ```sh
-go install github.com/ExtroNovosib/solidify/cmd/solidlint@v1.0.0
+go install github.com/ExtroNovosib/solidify/cmd/solidlint@v1.4.0
 solidlint -version
 solidlint -fail=false ./...
 ```
@@ -56,7 +56,7 @@ For GitHub Actions, keep installation and enforcement explicit:
 - uses: actions/setup-go@v7
   with:
     go-version: "1.26.x"
-- run: go install github.com/ExtroNovosib/solidify/cmd/solidlint@v1.0.0
+- run: go install github.com/ExtroNovosib/solidify/cmd/solidlint@v1.4.0
 - run: solidlint ./...
 ```
 
@@ -201,9 +201,26 @@ solidlint impact -from=HEAD ./...
 go test ./...
 ```
 
-See [refactoring workflows](docs/workflows.md#verify-a-refactor) for
-`context`, `policy`, grouped evidence, verdicts and `simulate`. For persistent
-clients, [solidlint mcp](docs/mcp.md) exposes seven read-only tools over stdio.
+For builds listing `plan-change` and `review` in `solidlint help`, use
+[semantic queries](docs/queries.md) to plan an edit and
+[consolidated review](docs/change-review.md) to compare both starting
+points and run the full selected lint check together.
+
+```sh
+reports=$(mktemp -d)
+solidlint snapshot -extended -out="$reports/start.json" ./...
+solidlint plan-change -symbol=Repository -operation=split_interface -format=agent ./...
+# Make the change and run the relevant behavior tests.
+solidlint affected-tests -from=HEAD ./...
+solidlint review -before="$reports/start.json" -from=HEAD -format=agent ./...
+```
+
+Replace `Repository` with the target declaration. Inspect the reported
+[dependency paths](docs/dependency-flow.md) even when no fingerprint is new.
+The [MCP server](docs/mcp.md) provides 18 read-only tools including private
+review sessions, bounded queries and isolated candidate comparisons.
+The [workflow guide](docs/workflows.md#verify-a-refactor) covers individual
+checks, saved snapshots, grouped evidence and simulation.
 The [evaluation](docs/evaluations/agent-v1.md) covers the cases where warning
 counts alone missed unsafe behavior. The [follow-up evaluation](docs/evaluations/agent-followup.md)
 covers token counts, paired reviews, architecture checks and timing limits.
@@ -239,7 +256,7 @@ Local development has explicit short, full, and release tiers:
 ```sh
 make check-fast
 make check
-SOLIDLINT_VERSION=v1.0.0 make check-release
+SOLIDLINT_VERSION=v1.4.0 make check-release
 ```
 
 `make check-fast` runs formatting, `go vet`, unit tests, integration tests, and
@@ -565,7 +582,7 @@ destination: ./.bin
 plugins:
   - module: github.com/ExtroNovosib/solidify
     import: github.com/ExtroNovosib/solidify/plugin/solidlint
-    version: v1.0.0
+    version: v1.4.0
 ```
 
 Enable the module plugin in `.golangci.yml`:

@@ -18,17 +18,20 @@ import (
 )
 
 func reviewCommand(name string) bool {
-	return slices.Contains([]string{"snapshot", "verify", "impact", "context", "policy", "simulate"}, name)
+	return slices.Contains([]string{"snapshot", "verify", "impact", "context", "policy", "simulate", "review"}, name)
 }
 
 func (o checkOptions) validateReviewCommand(cmd string) error {
 	for _, pair := range [][2]string{{"symbol", "context"}, {"package", "context"}, {"interface", "context"}, {"constructor", "context"}, {"out", "snapshot"}, {"candidate", "simulate"}, {"focus", "verify"}, {"from", "impact"}} {
+		if cmd == "review" && (pair[0] == "focus" || pair[0] == "from") || cmd == "simulate" && o.ranked && pair[0] == "focus" {
+			continue
+		}
 		if o.set[pair[0]] && cmd != pair[1] {
 			return fmt.Errorf("-%s requires %s", pair[0], pair[1])
 		}
 	}
-	if o.set["before"] && cmd != "verify" && cmd != "simulate" {
-		return errors.New("-before requires verify or simulate")
+	if o.set["before"] && cmd != "verify" && cmd != "simulate" && cmd != "review" {
+		return errors.New("-before requires verify, review or simulate")
 	}
 	if !reviewCommand(cmd) {
 		return nil
@@ -39,6 +42,8 @@ func (o checkOptions) validateReviewCommand(cmd string) error {
 		}
 	}
 	switch {
+	case cmd == "review":
+		return validateConsolidated(o)
 	case cmd == "snapshot" && o.out == "":
 		return errors.New("snapshot requires -out=<file>")
 	case cmd == "impact" && o.from == "":
@@ -57,6 +62,11 @@ func (r *analysisResult) recordHidden(i analyzer.Issue, state, reason string) {
 	r.hidden = append(r.hidden, report.Disposition{State: state, Reason: reason, Fingerprint: i.Fingerprint(), ID: i.ID(), Subject: i.Subject, File: r.workspace.Path(i.PortablePath()), Severity: string(i.Severity)})
 }
 
+var (
+	errExpiredBaseline = errors.New("baseline has expired entries")
+	errStaleBaseline   = errors.New("baseline has stale entries")
+)
+
 func snapshotBaseline(p checkPolicy, s *report.Snapshot, r *analysisResult) error {
 	o := p.options
 	if o.baselinePath == "" {
@@ -72,14 +82,14 @@ func snapshotBaseline(p checkPolicy, s *report.Snapshot, r *analysisResult) erro
 	}
 	s.BaselineDigest = fmt.Sprintf("%x", sha256.Sum256(data))
 	if len(b.Expired) > 0 && o.baselineExpired == "error" {
-		return errors.New("baseline has expired entries")
+		return errExpiredBaseline
 	}
 	if len(b.Expired) > 0 {
 		r.warnings = append(r.warnings, fmt.Sprintf("%d expired baseline entries remain live", len(b.Expired)))
 	}
 	if stale := staleBaseline(b.Accepted, r.issues); len(stale) > 0 {
 		if o.baselineStale == "error" {
-			return errors.New("baseline has stale entries")
+			return errStaleBaseline
 		}
 		if o.baselineStale != "ignore" {
 			r.warnings = append(r.warnings, fmt.Sprintf("%d stale baseline entries", len(stale)))
@@ -115,16 +125,22 @@ func captureSnapshot(p checkPolicy, build BuildInfo) (report.Snapshot, error) {
 		return s, err
 	}
 	r.totals.AfterBaseline = len(r.issues)
+	if p.options.extended {
+		s.SchemaVersion, s.Routines = 2, &r.routines
+	}
 	s.Hidden = append([]report.Disposition{}, r.hidden...)
 	s.Sources, s.Index = r.sources, r.index
+	// Keep the full check evidence even when a workspace cannot be
+	// materialized for verification or simulation.
+	s.Review, err = makeAgentReview(p, r, build)
+	if err != nil {
+		return s, err
+	}
 	if p.options.simulation != nil {
 		p.options.simulation.workspace = r.workspace
-	} else {
-		if err = snapshotLayout(r.workspace.Dir, s.Sources); err != nil {
-			return s, err
-		}
+		return s, nil
 	}
-	s.Review, err = makeAgentReview(p, r, build)
+	err = snapshotLayout(r.workspace.Dir, s.Sources)
 	return s, err
 }
 
@@ -165,6 +181,8 @@ func runReviewCommand(cmd string, args []string, build BuildInfo) int {
 	}
 	var v report.Verification
 	switch cmd {
+	case "review":
+		return runConsolidated(p, build)
 	case "snapshot":
 		if err = saveSnapshot(p, build); err != nil {
 			return configUsageError(err.Error())
@@ -205,26 +223,31 @@ func runReviewCommand(cmd string, args []string, build BuildInfo) int {
 }
 
 func impactReview(p checkPolicy, build BuildInfo, from string) (report.Verification, error) {
+	current, err := captureSnapshot(p, build)
+	if err != nil {
+		return report.Verification{}, err
+	}
+	v, _, _, err := compareRevision(p, build, from, current)
+	return v, err
+}
+
+func compareRevision(p checkPolicy, build BuildInfo, from string, current report.Snapshot) (report.Verification, report.Snapshot, string, error) {
 	var empty report.Verification
 	rev, err := resolveRevision(p.options.paths, from)
 	if err != nil {
-		return empty, err
+		return empty, report.Snapshot{}, rev.commit, err
 	}
 	dir, err := os.MkdirTemp("", "solidlint-impact-*")
 	if err != nil {
-		return empty, err
+		return empty, report.Snapshot{}, rev.commit, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	targets, err := rev.snapshot(dir, p.options.paths)
 	if err != nil {
-		return empty, err
-	}
-	current, err := captureSnapshot(p, build)
-	if err != nil {
-		return empty, err
+		return empty, report.Snapshot{}, rev.commit, err
 	}
 	if len(targets) == 0 {
-		return empty, errors.New("no selected package exists at the requested revision")
+		return empty, report.Snapshot{}, rev.commit, errors.New("no selected package exists at the requested revision")
 	}
 	prev := p
 	prev.options.paths = targets
@@ -232,11 +255,11 @@ func impactReview(p checkPolicy, build BuildInfo, from string) (report.Verificat
 	prev.config.CacheEnabled = false
 	base, err := captureSnapshot(prev, build)
 	if err != nil {
-		return empty, fmt.Errorf("base analysis: %w", err)
+		return empty, report.Snapshot{}, rev.commit, fmt.Errorf("base analysis: %w", err)
 	}
 	for _, pkg := range base.Review.Stats.Packages {
 		if !pkg.TypeComplete {
-			return empty, errors.New("impact requires complete base types")
+			return empty, report.Snapshot{}, rev.commit, errors.New("impact requires complete base types")
 		}
 	}
 	// Both scans use the same requested selection. A private Git materialization
@@ -246,7 +269,7 @@ func impactReview(p checkPolicy, build BuildInfo, from string) (report.Verificat
 	if err == nil {
 		addGitRelocations(&v, rev)
 	}
-	return v, err
+	return v, base, rev.commit, err
 }
 
 // Relocation evidence complements portable keys and matching source digests.

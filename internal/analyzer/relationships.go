@@ -9,6 +9,7 @@ import (
 // RelationshipIndex is rebuilt from the selected files, including on issue cache hits.
 // It does not participate in diagnostic identity, suppression or cache serialization.
 type RelationshipIndex struct {
+	Queries     QueryIndex      `json:"-"`
 	Groups      []FindingGroup  `json:"groups"`
 	Risks       []RiskPath      `json:"risks"`
 	Symbols     []SymbolContext `json:"symbols"`

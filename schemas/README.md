@@ -28,6 +28,10 @@ exercise these contracts against real command output.
 
 | Schema | Output |
 | --- | --- |
+| `solidlint-page-v1.schema.json` | Semantic query JSON and paginated MCP evidence. Section and reference identify each record. Payloads vary by section. |
+| `solidlint-review-v1.schema.json` | `review` records full check and requested comparison stages, advisory diagnostics and alternatives. |
+| `solidlint-snapshot-v2.schema.json` | `snapshot -extended` adds routine body digests and complexity to a full snapshot. |
+| `solidlint-simulation-v2.schema.json` | `simulate -ranked` adds file counts, comparative evidence and an optional recommendation. |
 | `solidlint-snapshot-v1.schema.json` | `snapshot -out` saves a full review, source digests, thresholds, hidden findings and a relationship index. |
 | `solidlint-verification-v1.schema.json` | `verify` and `impact` share a verdict, finding changes, risk paths and API and dependency changes. |
 | `solidlint-simulation-v1.schema.json` | `simulate` returns either a verification result or an error for each candidate. |

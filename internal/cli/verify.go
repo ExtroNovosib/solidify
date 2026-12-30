@@ -12,7 +12,7 @@ import (
 
 func compareSnapshots(before, after report.Snapshot, focus string) (report.Verification, error) {
 	v := report.Verification{SchemaVersion: 1, Verdict: "PASS", Behavior: "untested", Changes: []report.Change{}, Reasons: []string{}, Remaining: []analyzer.FindingGroup{}, Risks: []analyzer.RiskPath{}, Coverage: after.Review.Stats, Limitations: after.Index.Limitations}
-	if before.Kind != "snapshot" || after.Kind != "snapshot" || before.SchemaVersion != 1 || after.SchemaVersion != 1 || before.Review.FingerprintVersion != 4 || after.Review.FingerprintVersion != 4 {
+	if before.Kind != "snapshot" || after.Kind != "snapshot" || !before.ValidVersion() || !after.ValidVersion() || before.Review.FingerprintVersion != 4 || after.Review.FingerprintVersion != 4 {
 		return v, fmt.Errorf("incompatible snapshot or fingerprint algorithm")
 	}
 	if focus != "" {
@@ -213,6 +213,7 @@ func compareGroups(v *report.Verification, a, b analyzer.RelationshipIndex, remo
 }
 
 func compareRisks(v *report.Verification, a, b analyzer.RelationshipIndex) {
+	v.Reasons = append(v.Reasons, analyzer.DependencyFlowChanges(a, b)...)
 	old := map[string]bool{}
 	for _, risk := range a.Risks {
 		old[risk.Key] = true

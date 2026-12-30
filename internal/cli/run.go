@@ -29,8 +29,11 @@ func Run(args []string, build BuildInfo) int {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return runCheckCommand(args, build)
 	}
+	if queryCommand(args[0]) {
+		return runQuery(args[0], args[1:], build)
+	}
 	switch args[0] {
-	case "snapshot", "verify", "context", "impact", "simulate":
+	case "snapshot", "verify", "context", "impact", "simulate", "review":
 		return runReviewCommand(args[0], args[1:], build)
 	case "policy":
 		return runPolicy(args[1:], build)
@@ -76,6 +79,13 @@ func runTopLevelHelp() int {
   verify     compare against -before=<snapshot> [-focus=<fingerprint>]
   impact     review new paths and findings with -from=<revision>
   simulate   compare -candidate=<diff> options against -before=<snapshot>
+  review     compare -before=<snapshot> and -from=<revision> with the full check
+  plan-change      plan -operation for a symbol or source location
+  edit-context     inspect dependencies and consumers of a declaration
+  similar          find comparable implementations
+  rules            inspect applicable architecture policy
+  blast-radius     trace affected callers and packages
+  affected-tests   identify relevant Go tests for a symbol, file, or revision
   mcp        serve local review tools over stdio`)
 	_, _ = fmt.Fprintln(os.Stderr, "  check      analyze one or more packages; this is also the default command")
 	_, _ = fmt.Fprintln(os.Stderr, "  init       generate configuration or CI templates, or use --guided")

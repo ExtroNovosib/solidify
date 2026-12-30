@@ -1,0 +1,17 @@
+package sample
+
+type ReadOnlyRepository = ReadOnly
+
+type workingWriter struct{ saved *bool }
+
+func (w workingWriter) Save() error { *w.saved = true; return nil }
+func (workingWriter) Get() error    { return nil }
+func (workingWriter) Delete() error { return nil }
+
+type publisher struct{ store Repository }
+
+func (p publisher) send() error { return UseRepository(p.store) }
+
+func Publish(saved *bool) error {
+	return publisher{store: &ReadOnlyRepository{}}.send()
+}

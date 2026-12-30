@@ -161,6 +161,14 @@ project information. Keep these files private and review them before sharing.
 
 ## Verify a refactor
 
+On builds that list `plan-change` and `review` in help, start with the
+[semantic queries](queries.md). Capture an [extended snapshot and run a
+consolidated review](change-review.md) to compare both starting points and
+the current gate in one command. See the [MCP guide](mcp.md) for private
+session snapshots and bounded requests, and [local measurements](evaluations/agent-v1.4.md)
+for the cost of paging and incremental edits. The individual operations below
+remain available.
+
 Start at a module root. The following example uses the Repository fixture
 in a private copy. Substitute your own target and symbol when using it in a
 project. Run each command separately and keep the exit code and stderr.
@@ -225,16 +233,12 @@ source or binary compatibility.
 files, including untracked Go files. It bypasses the fingerprint-only base
 cache and uses the same verdicts as `verify`. It can find an added caller
 passing a concrete stub to a consumer when `-new-from` correctly reports
-zero new fingerprints. For example, the analyzer follows
-`Submit(NewReader())` through `Submit(r) → Save(r) → r.Write()` when
-the constructor has a single return of a known concrete value. It tracks
-formal parameter positions, immutable local aliases and simple function
-aliases. Calls through fields, reassigned or address-taken variables,
-ambiguous returns and unresolved function values can still be missed.
-Recursive paths stop at a repeated parameter. Traversal is limited to
-eight calls and 100,000 visits per analysis. The implementation search stops at 250,000 candidate
-pairs and reports that limit. Inspect the limitations and coverage alongside
-the verdict. Static comparisons always leave behavior untested.
+zero new fingerprints. The [dependency flow guide](dependency-flow.md)
+shows how the analyzer follows receiver fields, constructors and invoked
+callbacks to a selected implementation. Review possible and unresolved
+paths with the coverage limits. Traversal stops at eight nested calls or
+100,000 visits. The separate implementation search stops at 250,000
+candidate pairs. Static comparisons always leave behavior untested.
 
 ### Compare alternatives before editing
 

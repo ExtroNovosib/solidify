@@ -21,7 +21,8 @@ type mcpWorkspace struct {
 	build    BuildInfo
 	mu       sync.Mutex
 	sessions []*analyzer.WorkspaceSession
-	latest   mcpReview
+	state    reviewState
+	cache    queryCache
 }
 
 type mcpReview struct {
@@ -49,65 +50,20 @@ func (w *mcpWorkspace) release(s *analyzer.WorkspaceSession) {
 	w.sessions = append(w.sessions, s)
 }
 
-func (w *mcpWorkspace) call(ctx context.Context, name string, args map[string]string) (any, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	switch name {
-	case "get_finding", "get_related_findings", "suggest_refactoring":
-		review, err := w.lookup(args["report"], args["reportId"])
-		if err != nil {
-			return nil, err
-		}
-		return mcpExplain(review, name, args["fingerprint"])
-	}
-	opts := w.options
-	opts.ctx = ctx
-	opts.session = w.acquire()
-	defer w.release(opts.session)
-	opts.relationships = true
+func (w *mcpWorkspace) policy(opts checkOptions) (checkPolicy, error) {
 	// Resolve policy again on every call, including after a file is created or removed.
 	file, err := analyzer.FindConfigForTargets(opts.paths)
 	if err != nil {
-		return nil, err
+		return checkPolicy{}, err
 	}
 	if file != "" {
 		resolved, e := filepath.EvalSymlinks(file)
 		if e != nil || filepath.Dir(resolved) != w.root.Name() {
-			return nil, errors.New("configuration must be inside the declared workspace root")
+			return checkPolicy{}, errors.New("configuration must be inside the declared workspace root")
 		}
 		opts.configPath = resolved
 	}
-	policy, err := resolveCheckPolicy(opts, w.build)
-	if err != nil {
-		return nil, err
-	}
-	switch name {
-	case "get_architecture_context":
-		return contextReview(policy, w.build, args["kind"], args["name"])
-	case "get_interface_usage":
-		return contextReview(policy, w.build, "interface", args["name"])
-	case "verify_changes":
-		before, e := mcpRead(w.root, args["before"], report.ReadSnapshot)
-		if e != nil {
-			return nil, e
-		}
-		if e = ctx.Err(); e != nil {
-			return nil, e
-		}
-		after, e := captureSnapshot(policy, w.build)
-		if e != nil {
-			return nil, e
-		}
-		if e = ctx.Err(); e != nil {
-			return nil, e
-		}
-		return compareSnapshots(before, after, args["focus"])
-	case "check_changes":
-		return w.check(ctx, policy, args["mode"], args["from"])
-	default:
-		return nil, errors.New("unknown tool")
-	}
+	return resolveCheckPolicy(opts, w.build)
 }
 
 func (w *mcpWorkspace) revision(from string) (revision, error) {
@@ -181,37 +137,23 @@ func (w *mcpWorkspace) check(ctx context.Context, p checkPolicy, mode, from stri
 	return mcpReview{ID: rand.Text(), Review: review, stamp: stamp, commit: rev.commit}, nil
 }
 
-// Publish in response order. Cancelled or oversized replies must not
-// invalidate a handle the client is still using.
-func (w *mcpWorkspace) publish(review mcpReview) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.latest = review
-}
-
 func (w *mcpWorkspace) lookup(path, id string) (report.AgentReview, error) {
 	if path != "" {
 		return mcpRead(w.root, path, report.ReadAgentReview)
 	}
-	w.mu.Lock()
-	latest := w.latest
-	w.mu.Unlock()
-	if id != "" && id == latest.ID {
-		opts := w.options
-		opts.session = new(analyzer.WorkspaceSession)
-		stamp, err := watchSnapshot(opts)
-		rev, e := w.revision(latest.Review.Revision)
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		if w.latest.ID != id {
-			return report.AgentReview{}, errors.New("stale reportId")
-		}
-		if err == nil && e == nil && stamp == latest.stamp && rev.commit == latest.commit {
-			return latest.Review, nil
-		}
-		w.latest = mcpReview{}
+	entry, err := retainedValue[mcpReview](&w.state, id, false)
+	if err != nil {
+		return report.AgentReview{}, err
 	}
-	return report.AgentReview{}, errors.New("stale or unknown reportId, run check_changes again")
+	opts := w.options
+	opts.session = w.acquire()
+	defer w.release(opts.session)
+	rev, err := w.revision(entry.Review.Revision)
+	if err != nil || rev.commit != entry.commit || checkGeneration(opts, entry.stamp) != nil {
+		w.state.discard(id)
+		return report.AgentReview{}, errors.New("stale reportId, run check_changes again")
+	}
+	return entry.Review, nil
 }
 
 func mcpExplain(r report.AgentReview, name, prefix string) (any, error) {

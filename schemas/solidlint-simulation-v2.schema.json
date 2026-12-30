@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-simulation-v2.schema.json",
+  "title": "solidlint ranked candidate comparison",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "candidates",
+    "ranking"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 2
+    },
+    "candidates": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/outcome"
+      }
+    },
+    "ranking": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reasons",
+        "candidates"
+      ],
+      "properties": {
+        "winner": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+          },
+          "minItems": 1
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "candidate",
+              "rank",
+              "reasons"
+            ],
+            "properties": {
+              "candidate": {
+                "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+              },
+              "rank": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+                },
+                "minItems": 1
+              }
+            }
+          },
+          "minItems": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate"
+      ],
+      "properties": {
+        "candidate": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "error": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "result": {
+          "$ref": "solidlint-verification-v1.schema.json"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "error"
+          ]
+        },
+        {
+          "required": [
+            "result"
+          ]
+        }
+      ]
+    }
+  }
+}

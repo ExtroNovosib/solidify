@@ -8,6 +8,7 @@ import (
 )
 
 type architectureContext struct {
+	workspace     analyzer.ReviewWorkspace
 	SchemaVersion int                         `json:"schemaVersion"`
 	Policy        analyzer.ArchitecturePolicy `json:"policy"`
 	PolicySource  string                      `json:"policySource"`
@@ -17,20 +18,25 @@ type architectureContext struct {
 }
 
 func contextReview(p checkPolicy, _ BuildInfo, kind, name string) (any, error) {
-	p.options.relationships = true
-	result, err := executeAnalysis(p)
+	a, err := loadContext(p)
 	if err != nil {
 		return nil, err
 	}
-	idx, err := result.index.Select(kind, name)
+	a.Index, err = a.Index.Select(kind, name)
+	return a, err
+}
+
+func loadContext(p checkPolicy) (architectureContext, error) {
+	p.options.relationships = true
+	result, err := executeAnalysis(p)
 	if err != nil {
-		return nil, err
+		return architectureContext{}, err
 	}
 	source := "defaults and CLI flags"
 	if p.configFile != "" {
 		source = "configuration file and CLI flags"
 	}
-	return architectureContext{1, result.architecture, source, p.options.analysis, result.stats, idx}, nil
+	return architectureContext{result.workspace, 1, result.architecture, source, p.options.analysis, result.stats, result.index}, nil
 }
 
 func runContext(p checkPolicy, build BuildInfo) int {

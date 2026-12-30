@@ -169,7 +169,7 @@ func TestMCPStdio(t *testing.T) {
 	c := startMCP(t, dir)
 	list := c.request(t, "tools/list", mcpObject{})
 	tools, ok := list["tools"].([]any)
-	if !ok || len(tools) != 7 {
+	if !ok || len(tools) != 18 {
 		t.Fatal(list)
 	}
 	for i, tool := range tools {

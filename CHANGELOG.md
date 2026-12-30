@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.4.0
+
+- Add [MCP review sessions and paged evidence](docs/mcp.md). Clients can keep independent review handles and request compact sections. Existing successful calls retain their original format by default.
+- Follow [typed dependencies](docs/dependency-flow.md) through fields, constructors, callbacks and delegated calls. Newly discovered paths to existing stubs can now require review with no new lint fingerprints.
+- Add [six semantic queries](docs/queries.md) for change planning, editing context, similar implementations, policy, affected callers and tests.
+- Add [consolidated review](docs/change-review.md), extended snapshots, ranked simulations and seven advisory change diagnostics. Opt in to enforcement per diagnostic. Recreate snapshots after switching builds.
+
 ## v1.0.0
 
 ### Upgrading from v0.8.0

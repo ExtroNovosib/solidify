@@ -75,7 +75,7 @@ test:
 	$(GO) test $(GOFLAGS) ./...
 
 test-unit:
-	$(GO) test $(GOFLAGS) ./internal/analyzer ./internal/config ./internal/baseline ./internal/report ./internal/analysisapi ./internal/cli ./plugin/solidlint ./cmd/solidlint -count=1
+	$(GO) test $(GOFLAGS) ./internal/analyzer ./internal/config ./internal/baseline ./internal/report ./internal/review ./internal/analysisapi ./internal/cli ./plugin/solidlint ./cmd/solidlint -count=1
 
 test-integration:
 	$(GO) test $(GOFLAGS) ./tests/integration -count=1
@@ -120,6 +120,7 @@ smoke: build
 	$(BUILD) testdata/clean
 
 precision:
+	$(GO) test ./internal/analyzer ./internal/cli ./internal/review -run '^Test(Dependency|Consolidated|Query)' -count=1
 	$(GO) test ./internal/analyzer -run '^(TestPrecisionCorpus|TestConsumerRoleVerbBoundaries|TestConstructorRoleMultipleStoredFields|TestCheckISPUnusedDependency_CrossPackageFieldTransfers|TestStableEvaluationManifestCoverageAndVerdicts|TestStableEvaluationEdgeStyles|TestStableArchitectureRequiresPolicy|TestStableLayerHTTPImportSpellings|TestArchitecture.*|TestTunnel.*)$$' -count=1
 
 cli-e2e: build
@@ -168,6 +169,7 @@ sarif-check:
 	$(GO) test ./... -run 'TestSARIF' -count=1
 
 schema-check:
+	$(GO) test ./internal/cli -run '^TestEvidencePageSchema' -count=1
 	$(GO) test ./internal/config ./internal/report ./internal/baseline -run 'Test.*(Schema|JSON)' -count=1
 	$(GO) test ./internal/cli -run 'Test(Workflow|ArchitecturePolicy)OutputSchema' -count=1
 

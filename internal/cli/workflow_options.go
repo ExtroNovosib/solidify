@@ -10,6 +10,10 @@ import (
 )
 
 type workflowFlags struct {
+	file, operation, sections, view, cursor, changeScope      string
+	line, maxTokens                                           int
+	includeGenerated, includeVendor, extended, ranked         bool
+	enforceChanges                                            []string
 	out, before, focus, from, symbol, iface, constructor, pkg string
 	candidates                                                []string
 	agentOut, fromReport, agentDetail                         string
@@ -24,6 +28,22 @@ type workflowFlags struct {
 }
 
 func (w *workflowFlags) register(fs *flag.FlagSet) {
+	fs.StringVar(&w.file, "file", "", "repository-relative Go source for a semantic query")
+	fs.IntVar(&w.line, "line", 0, "source line for a semantic query")
+	fs.StringVar(&w.operation, "operation", "", "planned operation for plan-change")
+	fs.BoolVar(&w.includeGenerated, "include-generated", false, "include analyzed generated examples in similar")
+	fs.BoolVar(&w.includeVendor, "include-vendor", false, "include analyzed vendor examples in similar")
+	fs.StringVar(&w.sections, "sections", "", "comma-separated evidence sections")
+	fs.StringVar(&w.view, "view", "", "query view: summary, detail or full")
+	fs.IntVar(&w.maxTokens, "max-tokens", 0, "conservative query token budget")
+	fs.StringVar(&w.cursor, "cursor", "", "continue a query page")
+	fs.BoolVar(&w.extended, "extended", false, "include evidence for change diagnostics in snapshot")
+	fs.BoolVar(&w.ranked, "ranked", false, "include candidate ranking in simulate")
+	fs.StringVar(&w.changeScope, "change-scope", "", "intended modification scope for review")
+	fs.Func("enforce-change", "require review for this change diagnostic (repeatable)", func(value string) error {
+		w.enforceChanges = append(w.enforceChanges, value)
+		return nil
+	})
 	fs.StringVar(&w.out, "out", "", "snapshot output path")
 	fs.StringVar(&w.before, "before", "", "full snapshot for verify or simulate")
 	fs.StringVar(&w.focus, "focus", "", "require resolution of a before fingerprint")
@@ -110,15 +130,11 @@ func commandOptions(command string, args []string) (checkOptions, error) {
 
 func (o checkOptions) checkCommand(command string) error {
 	check := command == "check" || command == "watch"
-	if err := o.validateReviewCommand(command); err != nil {
-		return err
+	if queryCommand(command) {
+		return o.validateQuery(command)
 	}
-	if o.set["from-report"] {
-		for name := range o.set {
-			if name != "from-report" && name != "format" {
-				return fmt.Errorf("offline explain does not accept -%s", name)
-			}
-		}
+	if err := o.validateWorkflow(command); err != nil {
+		return err
 	}
 	switch {
 	case o.set["from-report"] && (command != "explain" || o.fromReport == ""):
@@ -155,6 +171,29 @@ func (o checkOptions) checkCommand(command string) error {
 		return errors.New("-interval must be a positive duration for watch")
 	case o.set["new-from"] && o.newFrom == "" || o.set["changed-from"] && o.changedFrom == "":
 		return errors.New("a Git comparison requires a revision")
+	}
+	return nil
+}
+
+func (o checkOptions) validateWorkflow(command string) error {
+	for _, k := range []string{"view", "file", "line", "sections", "operation", "max-tokens", "cursor", "include-generated", "include-vendor"} {
+		if o.set[k] {
+			return fmt.Errorf("-%s requires a semantic query", k)
+		}
+	}
+	if o.set["ranked"] && command != "simulate" || o.set["extended"] && command != "snapshot" ||
+		(o.set["change-scope"] || o.set["enforce-change"]) && command != "review" {
+		return fmt.Errorf("unexpected review option for %s", command)
+	}
+	if err := o.validateReviewCommand(command); err != nil {
+		return err
+	}
+	if o.set["from-report"] {
+		for name := range o.set {
+			if name != "from-report" && name != "format" {
+				return fmt.Errorf("offline explain does not accept -%s", name)
+			}
+		}
 	}
 	return nil
 }

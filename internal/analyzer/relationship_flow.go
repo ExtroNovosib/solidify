@@ -1,14 +1,9 @@
 package analyzer
 
 import (
-	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
-	"strings"
-
-	"golang.org/x/tools/go/types/typeutil"
 )
 
 // Keep only single-definition local values. Invalidate for the entire body,
@@ -82,178 +77,194 @@ func (d *relationshipDecl) origin(x ast.Expr) ast.Expr {
 	return nil
 }
 
-type flowParam struct {
-	decl  *relationshipDecl
-	index int
-}
-type flowEdge struct {
-	call  relationshipCall
-	to    flowParam
-	index int
-}
+const (
+	maxFlowCalls        = 8
+	maxFlowVisits       = 100000
+	maxFlowAlternatives = 8
+)
 
-func (c relationshipCall) offset() int {
-	if e, ok := ast.Unparen(c.node.Fun).(*ast.SelectorExpr); ok {
-		if sel := c.caller.pkg.info.Selections[e]; sel != nil && sel.Kind() == types.MethodExpr {
-			return 1
-		}
-	}
-	return 0
-}
-
-func (d *relationshipDecl) parameter(x ast.Expr) int {
-	id, ok := d.origin(x).(*ast.Ident)
-	if !ok {
-		return -1
-	}
-	params := d.obj.(*types.Func).Signature().Params()
-	for i := 0; i < params.Len(); i++ {
-		if d.pkg.info.ObjectOf(id) == params.At(i) {
-			return i
-		}
-	}
-	return -1
-}
-
-// Resolve a constructor returning an interface only when the body has a
-// single explicit return, with a concrete expression or a forwarded input.
-func (b *relationshipScan) argument(c relationshipCall, x ast.Expr) (types.Type, *relationshipDecl) {
-	info := c.caller.pkg.info
-	t := info.TypeOf(x)
-	if t == nil {
-		return nil, nil
-	}
-	if _, ok := t.Underlying().(*types.Interface); !ok {
-		return t, nil
-	}
-	x = c.caller.origin(x)
-	if x == nil {
-		return nil, nil
-	}
-	if call, ok := x.(*ast.CallExpr); ok {
-		if info.Types[call.Fun].IsType() && len(call.Args) == 1 {
-			return info.TypeOf(call.Args[0]), nil
-		}
-		fn, _ := typeutil.Callee(info, call).(*types.Func)
-		if fn != nil {
-			ctor := b.objects[fn.Origin()]
-			if ctor != nil && ctor.Kind == "constructor" && fn.Signature().Recv() == nil {
-				body := ctor.node.(*ast.FuncDecl).Body
-				if body != nil && len(body.List) == 1 {
-					if ret, ok := body.List[0].(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
-						result := ret.Results[0]
-						if i := ctor.parameter(result); i >= 0 && i < len(call.Args) {
-							return info.TypeOf(call.Args[i]), ctor
-						}
-						return ctor.pkg.info.TypeOf(result), ctor
-					}
-				}
-			}
-		}
-	}
-	return info.TypeOf(x), nil
-}
-
-type stubTrace struct {
+// Frames are call-site specific. In particular, fields are state on a value,
+// never global facts indexed by a field's declaration or receiver type.
+type dependencyTrace struct {
 	scan      *relationshipScan
-	forward   map[flowParam][]flowEdge
 	remaining int
+	methods   map[string]bool
+	stubs     []*relationshipDecl
+}
+
+type flowStep struct {
+	decl  *relationshipDecl
+	site  RelationshipSite
+	order int
+	slot  int
+}
+
+type flowFrame struct {
+	trace       *dependencyTrace
+	root, decl  *relationshipDecl
+	path        []flowStep
+	locals      map[types.Object]*flowValue
+	sig         *types.Signature
+	conditional bool
+	returns     []flowValue
 }
 
 func (b *relationshipScan) stubPaths() {
-	tr := stubTrace{b, make(map[flowParam][]flowEdge), 100000}
-	var starts []flowEdge
-	for _, c := range b.calls {
-		params := c.target.obj.(*types.Func).Signature().Params()
-		offset := c.offset()
-		for i := 0; i < params.Len() && i+offset < len(c.node.Args); i++ {
-			if _, ok := params.At(i).Type().Underlying().(*types.Interface); !ok {
-				continue
-			}
-			edge := flowEdge{c, flowParam{c.target, i}, i + offset}
-			arg := c.node.Args[edge.index]
-			if j := c.caller.parameter(arg); j >= 0 {
-				src := flowParam{c.caller, j}
-				tr.forward[src] = append(tr.forward[src], edge)
-			}
-			starts = append(starts, edge)
-		}
-	}
-	for _, e := range starts {
-		t, ctor := b.argument(e.call, e.call.node.Args[e.index])
-		if t == nil {
-			b.limit("Reassigned or unresolved interface arguments are not followed.")
-			continue
-		}
-		if _, unknown := t.Underlying().(*types.Interface); unknown {
-			b.limit("Forwarded interfaces without a known concrete caller remain unresolved.")
-			continue
-		}
-		tr.walk(t, ctor, []flowEdge{e})
-	}
-}
-
-func (tr *stubTrace) walk(t types.Type, ctor *relationshipDecl, path []flowEdge) {
-	if tr.remaining <= 0 || len(path) > 8 {
-		tr.scan.limit("Interface flow truncated at eight calls or 100000 visited edges.")
+	if len(b.stubs) == 0 {
 		return
 	}
-	tr.remaining--
-	last := path[len(path)-1].to
-	for _, u := range last.decl.uses {
-		if u.parameter != last.index {
-			continue
-		}
-		stub := tr.scan.stubFor(t, u.method)
-		if stub != nil && tr.scan.stubs[stub] != "" {
-			tr.scan.recordStub(t, ctor, path, u, stub)
+	tr := &dependencyTrace{scan: b, remaining: maxFlowVisits, methods: map[string]bool{}}
+	for _, d := range b.decls {
+		if b.stubs[d] != "" {
+			tr.methods[d.Name] = true
+			tr.stubs = append(tr.stubs, d)
 		}
 	}
-	for _, next := range tr.forward[last] {
-		if slices.ContainsFunc(path, func(e flowEdge) bool { return e.to == next.to }) {
+	for _, d := range b.decls {
+		n, ok := d.node.(*ast.FuncDecl)
+		if !ok || d.obj == nil || n.Body == nil {
 			continue
 		}
-		tr.walk(t, ctor, append(path, next))
+		f := flowFrame{trace: tr, root: d, decl: d, locals: map[types.Object]*flowValue{}, sig: d.obj.(*types.Func).Signature()}
+		f.walk(n.Body)
 		if tr.remaining <= 0 {
 			break
 		}
 	}
 }
 
-func (b *relationshipScan) recordStub(t types.Type, ctor *relationshipDecl, path []flowEdge, u interfaceUse, stub *relationshipDecl) {
-	fp := b.stubs[stub]
-	caller := path[0].call.caller
-	names := []string{caller.Qualified}
-	decls := []*relationshipDecl{caller, u.contract, stub.owner}
-	var sites []RelationshipSite
-	if ctor != nil {
-		names = append(names, ctor.Qualified)
-		decls = append(decls, ctor)
-		sites = append(sites, ctor.Location)
+func (f *flowFrame) site(n ast.Node, kind, symbol string) RelationshipSite {
+	return f.trace.scan.site(f.decl.pkg.fset.Position(n.Pos()), kind, symbol)
+}
+
+func (f *flowFrame) visit() bool {
+	if f.trace.remaining <= 0 {
+		return false
 	}
-	for _, edge := range path {
-		names = append(names, fmt.Sprintf("%s[%d]", edge.to.decl.Qualified, edge.index))
-		sites = append(sites, edge.call.site)
-		decls = append(decls, edge.to.decl)
+	f.trace.remaining--
+	if f.trace.remaining == 0 {
+		f.gap(f.decl.Location, "truncated", "100000 dependency flow visits exhausted")
+		return false
 	}
-	concrete := types.TypeString(t, nil)
-	chain := strings.Join(names, " -> ")
-	identity := fmt.Sprintf("%s -> %s -> %s.%s", chain, concrete, stub.Qualified, types.TypeString(u.method.Type(), nil))
-	summary := fmt.Sprintf("%s passes %s to %s, which calls %s. The selected stub %s. Runtime execution is unknown.", caller.Qualified, concrete, strings.Join(names[1:], " -> "), u.method.Name(), stub.stubSite().Symbol)
-	sites = append(sites, u.site, stub.stubSite())
-	b.risk("stub-call", identity, summary, fp, sites...)
-	if g := stub.stubGroup; g != nil {
-		g.include(u.contract, fp)
-		g.include(path[len(path)-1].to.decl, fp)
-		g.Evidence = append(g.Evidence, sites...)
-		for _, e := range path {
-			g.Symbols = append(g.Symbols, e.call.caller.Qualified)
+	return true
+}
+
+// Execute assignments in source order. Nested function bodies are entered
+// only by an invocation. Writes in a branch are alternatives to prior values.
+func (f *flowFrame) walk(n ast.Node) {
+	ast.Inspect(n, func(node ast.Node) bool {
+		if node == nil || !f.visit() {
+			return false
+		}
+		switch v := node.(type) {
+		case *ast.BlockStmt:
+			for _, stmt := range v.List {
+				f.walk(stmt)
+				if _, done := stmt.(*ast.ReturnStmt); done || f.trace.remaining <= 0 {
+					break
+				}
+			}
+			return false
+		case *ast.IfStmt:
+			if v.Init != nil {
+				f.walk(v.Init)
+			}
+			f.eval(v.Cond)
+			f.branch(v.Body)
+			if v.Else != nil {
+				f.branch(v.Else)
+			}
+		case *ast.RangeStmt:
+			f.eval(v.X)
+			for _, lhs := range []ast.Expr{v.Key, v.Value} {
+				if lhs != nil {
+					f.assign(lhs, flowValue{reason: "range assignment"})
+				}
+			}
+			f.branch(v.Body)
+		case *ast.ForStmt:
+			if v.Init != nil {
+				f.walk(v.Init)
+			}
+			if v.Cond != nil {
+				f.eval(v.Cond)
+			}
+			f.branch(v.Body)
+			if v.Post != nil {
+				f.branch(v.Post)
+			}
+		case *ast.CaseClause:
+			for _, stmt := range v.Body {
+				f.branch(stmt)
+			}
+		case *ast.CommClause:
+			if v.Comm != nil {
+				f.branch(v.Comm)
+			}
+			for _, stmt := range v.Body {
+				f.branch(stmt)
+			}
+		case *ast.AssignStmt:
+			values := f.values(v.Rhs)
+			for i, x := range v.Lhs {
+				f.assign(x, flowAt(values, i))
+			}
+		case *ast.ValueSpec:
+			values := f.values(v.Values)
+			for i, id := range v.Names {
+				f.assign(id, flowAt(values, i))
+			}
+		case *ast.ReturnStmt:
+			values := f.values(v.Results)
+			for i := 0; i < f.sig.Results().Len(); i++ {
+				val := flowAt(values, i)
+				if len(v.Results) == 0 {
+					if x := f.locals[f.sig.Results().At(i)]; x != nil {
+						val = *x
+					}
+				}
+				if i >= len(f.returns) {
+					f.returns = append(f.returns, val)
+				} else {
+					f.returns[i] = f.merge(f.returns[i], val, "multiple return paths")
+				}
+			}
+		case *ast.GoStmt:
+			f.branch(v.Call)
+		case *ast.DeferStmt:
+			f.branch(v.Call)
+		case ast.Expr:
+			f.eval(v)
+		default:
+			return true
+		}
+		return false
+	})
+}
+
+func (f *flowFrame) branch(n ast.Node) {
+	prev := f.conditional
+	f.conditional = true
+	f.walk(n)
+	f.conditional = prev
+}
+
+func flowAt(values []flowValue, i int) flowValue {
+	if i < len(values) {
+		return values[i]
+	}
+	return flowValue{}
+}
+
+func (f *flowFrame) values(xs []ast.Expr) []flowValue {
+	if len(xs) == 1 {
+		if call, ok := ast.Unparen(xs[0]).(*ast.CallExpr); ok {
+			return f.call(call)
 		}
 	}
-	u.contract.Evidence = append(u.contract.Evidence, stub.stubSite())
-	for _, d := range decls {
-		if d != nil {
-			d.Fingerprints = append(d.Fingerprints, fp)
-		}
+	var out []flowValue
+	for _, x := range xs {
+		out = append(out, f.eval(x))
 	}
+	return out
 }

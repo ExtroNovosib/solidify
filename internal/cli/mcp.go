@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -28,11 +29,16 @@ func runMCP(args []string, build BuildInfo) int {
 	root := fs.String("root", ".", "trusted Go workspace directory")
 	analysis := fs.String("analysis", "auto", "analysis mode: auto, syntax or types")
 	tests := fs.Bool("tests", false, "include test files")
+	ttl := fs.Duration("session-ttl", 30*time.Minute, "expire inactive review state after this duration")
+	maxMemory := fs.Int("session-mib", 128, "maximum retained review payload in MiB")
 	if err := fs.Parse(args); err != nil {
 		return optionExit(err)
 	}
 	if fs.NArg() != 0 {
 		return configUsageError("mcp accepts flags only")
+	}
+	if *ttl <= 0 || *maxMemory < 1 || *maxMemory > 1024 {
+		return configUsageError("expected a positive session TTL and 1–1024 MiB")
 	}
 	path, err := filepath.Abs(*root)
 	if err == nil {
@@ -50,8 +56,8 @@ func runMCP(args []string, build BuildInfo) int {
 	if err != nil {
 		return optionExit(err)
 	}
-	workspace := mcpWorkspace{root: dir, options: options, build: build}
-	server := mcpServer{capacity: 4, publish: workspace.publish, version: cmp.Or(build.Version, "dev"), call: workspace.call, out: os.Stdout}
+	workspace := mcpWorkspace{root: dir, options: options, build: build, state: reviewState{ttl: *ttl, capacity: 3 * *maxMemory << 18}}
+	server := mcpServer{capacity: 4, version: cmp.Or(build.Version, "dev"), call: workspace.call, out: os.Stdout}
 	if err = server.serve(os.Stdin); err != nil && !isBrokenPipe(err) {
 		fmt.Fprintln(os.Stderr, "solidlint mcp:", err)
 		return 2
@@ -69,7 +75,6 @@ type mcpMessage struct {
 }
 
 type mcpServer struct {
-	publish            func(mcpReview)
 	version            string
 	call               func(context.Context, string, map[string]string) (any, error)
 	out                io.Writer
@@ -195,8 +200,8 @@ func (s *mcpServer) start(msg mcpMessage) {
 		s.reject(msg.ID, -32602, "missing or unknown tool name")
 		return
 	}
-	var args map[string]string
-	if (p.Arguments != nil && (json.Unmarshal(p.Arguments, &args) != nil || args == nil)) || !validMCPCall(p.Name, args) {
+	args, ok := parseMCPArgs(p.Arguments)
+	if !ok || !validMCPCall(p.Name, args) {
 		s.respond(msg.ID, mcpFailure("invalid arguments for "+p.Name+", see tools/list"))
 		return
 	}
@@ -219,6 +224,10 @@ func (s *mcpServer) start(msg mcpMessage) {
 	s.done.Go(func() {
 		defer cancel()
 		value, err := s.call(ctx, p.Name, args)
+		delivery, staged := value.(pendingDelivery)
+		if staged {
+			value = delivery.value
+		}
 		var result mcpObject
 		if ctx.Err() == nil {
 			result = mcpResult(value, err)
@@ -226,10 +235,9 @@ func (s *mcpServer) start(msg mcpMessage) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		delete(s.active, key)
-		if ctx.Err() == nil && s.write(msg.ID, "result", result) && result["isError"] != true && s.publish != nil {
-			if review, ok := value.(mcpReview); ok {
-				s.publish(review)
-			}
+		sent := ctx.Err() == nil && s.write(msg.ID, "result", result) && result["isError"] != true
+		if staged {
+			delivery.finish(sent)
 		}
 	})
 }

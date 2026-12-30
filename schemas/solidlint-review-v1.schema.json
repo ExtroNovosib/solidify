@@ -1,0 +1,385 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-review-v1.schema.json",
+  "title": "solidlint consolidated change review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "exitCode",
+    "verdict",
+    "behavior",
+    "check",
+    "diagnostics",
+    "alternatives",
+    "limitations"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "exitCode": {
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "REGRESSION",
+        "REVIEW_REQUIRED",
+        "ERROR"
+      ]
+    },
+    "behavior": {
+      "const": "untested"
+    },
+    "scope": {
+      "enum": [
+        "internal",
+        "api-preserving"
+      ]
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exitCode"
+      ],
+      "properties": {
+        "exitCode": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "error": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "review": {
+          "$ref": "solidlint-agent-v1.schema.json"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "review"
+          ],
+          "properties": {
+            "exitCode": {
+              "enum": [
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "exitCode": {
+              "enum": [
+                1,
+                2
+              ]
+            }
+          }
+        }
+      ],
+      "not": {
+        "required": [
+          "review",
+          "error"
+        ]
+      }
+    },
+    "verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exitCode"
+      ],
+      "properties": {
+        "exitCode": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "error": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "result": {
+          "$ref": "solidlint-verification-v1.schema.json"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "result"
+          ],
+          "properties": {
+            "exitCode": {
+              "enum": [
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "exitCode": {
+              "enum": [
+                2
+              ]
+            }
+          }
+        }
+      ],
+      "not": {
+        "required": [
+          "result",
+          "error"
+        ]
+      }
+    },
+    "impact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exitCode"
+      ],
+      "properties": {
+        "exitCode": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "error": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "result": {
+          "$ref": "solidlint-verification-v1.schema.json"
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "result"
+          ],
+          "properties": {
+            "exitCode": {
+              "enum": [
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "exitCode": {
+              "enum": [
+                2
+              ]
+            }
+          }
+        }
+      ],
+      "not": {
+        "required": [
+          "result",
+          "error"
+        ]
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/alternative"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "verify"
+      ]
+    },
+    {
+      "required": [
+        "impact"
+      ]
+    }
+  ],
+  "$defs": {
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "comparison",
+        "before",
+        "after",
+        "locations",
+        "confidence",
+        "exception",
+        "uncertainty",
+        "correction",
+        "enforced"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "introduced-fake-abstraction",
+            "responsibility-relocation",
+            "dependency-leak",
+            "contract-weakening",
+            "unnecessary-api-change",
+            "complexity-redistribution",
+            "suppression-regression"
+          ]
+        },
+        "comparison": {
+          "enum": [
+            "verify",
+            "impact"
+          ]
+        },
+        "before": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "after": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "$ref": "solidlint-agent-v1.schema.json#/$defs/site"
+          },
+          "minItems": 1
+        },
+        "confidence": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "exception": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "uncertainty": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "correction": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "enforced": {
+          "type": "boolean"
+        }
+      }
+    },
+    "alternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fingerprint",
+        "rank",
+        "action",
+        "compatibility",
+        "scope",
+        "methods",
+        "fields",
+        "dependencies",
+        "api",
+        "tests",
+        "exception",
+        "uncertainty"
+      ],
+      "properties": {
+        "fingerprint": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/hash"
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "action": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "compatibility": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "scope": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+          }
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+          }
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+          }
+        },
+        "api": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "tests": {
+          "type": "array",
+          "items": {
+            "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+          },
+          "minItems": 1
+        },
+        "exception": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        },
+        "uncertainty": {
+          "$ref": "solidlint-agent-v1.schema.json#/$defs/text"
+        }
+      }
+    }
+  }
+}

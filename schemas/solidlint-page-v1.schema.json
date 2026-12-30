@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ExtroNovosib/solidify/schemas/solidlint-page-v1.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "resultId", "sections", "total", "returned", "omitted", "records"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "resultId": {"$ref": "#/$defs/id"},
+    "reportId": {"$ref": "#/$defs/id"},
+    "sessionId": {"$ref": "#/$defs/id"},
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packages", "incomplete", "selected", "skipped", "warnings", "limitations"],
+      "properties": {
+        "packages": {"$ref": "#/$defs/count"},
+        "incomplete": {"$ref": "#/$defs/count"},
+        "selected": {"$ref": "#/$defs/count"},
+        "skipped": {"$ref": "#/$defs/count"},
+        "warnings": {"$ref": "#/$defs/count"},
+        "limitations": {"$ref": "#/$defs/count"}
+      }
+    },
+    "verdict": {"enum": ["PASS", "REVIEW_REQUIRED", "REGRESSION", "ERROR"]},
+    "sections": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+    "total": {"$ref": "#/$defs/count"},
+    "returned": {"$ref": "#/$defs/count"},
+    "omitted": {"$ref": "#/$defs/count"},
+    "cursor": {"$ref": "#/$defs/id"},
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["section", "ref", "value"],
+        "properties": {
+          "section": {"$ref": "#/$defs/id"},
+          "ref": {"type": "string"},
+          "value": {}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "id": {"type": "string", "minLength": 1}
+  }
+}

@@ -20,6 +20,7 @@ var legacyThresholdFlags = []string{
 }
 
 type checkOptions struct {
+	capturedPolicy         *analyzer.ArchitecturePolicy
 	simulation             *simulationInput
 	ctx                    context.Context
 	relationships, capture bool

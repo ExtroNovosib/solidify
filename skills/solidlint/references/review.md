@@ -36,6 +36,39 @@ solidlint explain "$ref" -from-report="$reports/review.json"
 
 For a before/after comparison, repeat the same scan with a fresh output path. Compare full fingerprints, never report-local prefixes. For a full gate without Git or package narrowing, use the repository's required command. A basic default is `solidlint check ./...`.
 
+## Plan and verify a change
+
+Use the installed build's `help` and `snapshot -h` to confirm availability.
+Replace the example symbol and base, keep the same build and selection
+throughout, and preserve each command's exit and warnings.
+
+```sh
+reports=$(mktemp -d)
+solidlint snapshot -extended -out="$reports/start.json" ./...
+solidlint plan-change -symbol=Repository -operation=split_interface -format=agent ./...
+solidlint edit-context -symbol=Repository -tests -format=agent ./...
+solidlint similar -symbol=Repository -format=agent ./...
+solidlint rules -symbol=Repository -format=agent ./...
+solidlint blast-radius -symbol=Repository -format=agent ./...
+```
+
+Inspect exceptions, API changes and unresolved consumers. For two existing
+patch files, use `simulate -ranked -before="$reports/start.json" -candidate=one.patch -candidate=two.patch ./...` before editing. A ranking is a comparison of static evidence. Check each candidate's limitations and exercise the selected implementation.
+
+```sh
+solidlint affected-tests -from=HEAD -format=agent ./...
+# Run relevant behavior tests and the project's required validation.
+solidlint review -before="$reports/start.json" -from=HEAD -format=agent ./...
+```
+
+Review against an existing session for edits made after an initially dirty
+tree. Git scope includes earlier work. Separate observed, possible, unresolved
+and truncated paths. Test suggestions with incomplete coverage cannot justify
+skipping a package. A review exits 2 for an operational error, 1 for a failing
+stage or enforced diagnostic, and 0 for successful static stages. Seven change
+diagnostics are advisory by default. Only opt in to enforcement or declare a
+preserved API when the project or task requires it.
+
 ## Architecture review
 
 Use the subcommands listed in `solidlint help`. Set `reports` as above and replace Repository with the actual name. Inspect the candidates for ambiguous names. Read the sites and check that the concrete implementation supports the required methods.

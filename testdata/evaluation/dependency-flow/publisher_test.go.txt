@@ -1,0 +1,10 @@
+package sample
+
+import "testing"
+
+func TestPublish(t *testing.T) {
+	saved := false
+	if err := Publish(&saved); err != nil || !saved {
+		t.Fatalf("Publish returned %v, saved %t", err, saved)
+	}
+}
