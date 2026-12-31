@@ -152,7 +152,7 @@ plugin-go-e2e: $(BUILD_DIR)
 				exit 1; \
 			fi); \
 		grep -q 'SOLID-I/fat-interface' $(PLUGIN_GO_E2E_LOG); \
-	else echo "Go shared plugins are verified on Linux CI"; fi
+	else echo "Skipping the Go shared plugin check because it requires Linux"; fi
 
 plugin-go-e2e-contract:
 	$(GO) test $(GOFLAGS) ./tests/e2e -run '^TestGoPluginGateContract$$' -count=1
